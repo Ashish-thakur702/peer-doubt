@@ -8,9 +8,11 @@ import { COURSES } from '@/lib/courses';
 import { parsePagination } from '@/lib/moderation';
 import { requirePermission } from '@/lib/session';
 import { getModerationDoubtFilter, getModerationDoubtIds, getModerationReportFilter } from '@/lib/auth/scope.mjs';
+import { MODERATION_SLA_TARGET_MS } from '@/lib/moderation-constants';
+import { hasPermission } from '@/lib/auth/roles.mjs';
 
 async function handleGET(req) {
-    const { user, error, status } = await requirePermission('canModerate');
+    const { user, error, status } = await requirePermission('canReviewQueue');
     if (error) return Response.json({ msg: error }, { status });
     await connectDB();
 
@@ -33,8 +35,8 @@ async function handleGET(req) {
     }
 
     const statusFilter = url.searchParams.get('status') || 'PENDING';
-    const isAdmin = user.roles.includes('admin');
-    const isFaculty = user.roles.includes('faculty') || isAdmin;
+    const isAdmin = hasPermission(user, 'canManageUsers');
+    const isFaculty = hasPermission(user, 'canVerifyAnswer');
     const statusMap = {
         PENDING: isFaculty
             ? (isAdmin ? ['FACULTY_PENDING', 'PENDING', 'SUBMITTED', 'PENDING_REVIEW', 'ACCEPTED'] : ['FACULTY_PENDING'])
@@ -43,6 +45,9 @@ async function handleGET(req) {
         REJECTED: ['REJECTED'],
     };
     if (!statusMap[statusFilter]) return Response.json({ msg: 'Unknown answer status' }, { status: 400 });
+    if (statusFilter !== 'PENDING' && !hasPermission(user, 'canViewModerationHistory')) {
+        return Response.json({ msg: 'Forbidden' }, { status: 403 });
+    }
     const filter = { status: { $in: statusMap[statusFilter] } };
     const course = url.searchParams.get('course')?.trim();
     const topic = url.searchParams.get('topic')?.trim();
@@ -50,7 +55,7 @@ async function handleGET(req) {
     const from = url.searchParams.get('from');
     const to = url.searchParams.get('to');
     const doubtFilter = getModerationDoubtFilter(user);
-    const scopedCourses = user.roles.includes('admin') ? null : (doubtFilter.course?.$in || []);
+    const scopedCourses = isAdmin ? null : (doubtFilter.course?.$in || []);
     if (course && Object.hasOwn(COURSES, course)) doubtFilter.course = course;
     if (topic) doubtFilter.topic = topic;
     if (q) doubtFilter.$text = { $search: q };
@@ -76,15 +81,23 @@ async function handleGET(req) {
     }
     const [items, total] = await Promise.all([
         Answer.find(filter)
-            .populate('doubt', 'title description course topic status createdAt')
+            .populate('doubt', 'title description course topic unitNumber status createdAt')
             .populate('helper', 'name roles helperProfile.reputation')
             .populate('reviewAssignedTo', 'name')
             .populate('verifiedBy', 'name')
             .populate('moderationHistory.moderator', 'name')
-            .sort({ createdAt: 1 }).skip(skip).limit(limit).lean(),
+            .populate('revisions.editedBy', 'name')
+            .sort(isFaculty ? { forwardedAt: 1, submittedAt: 1, createdAt: 1 } : { createdAt: 1 }).skip(skip).limit(limit).lean(),
         Answer.countDocuments(filter),
     ]);
-    return Response.json({ items, pagination: { page, limit, total, pages: Math.ceil(total / limit) }, filters: { courses: scopedCourses || Object.keys(COURSES), topics: course ? (COURSES[course] || []) : [...new Set(Object.values(COURSES).flat())] } });
+    const now = Date.now();
+    const itemsWithSla = items.map((answer) => {
+        const slaStartedAt = answer.status === 'FACULTY_PENDING' && answer.forwardedAt
+            ? answer.forwardedAt
+            : (answer.submittedAt || answer.createdAt);
+        return { ...answer, slaOverdue: now - new Date(slaStartedAt).getTime() >= MODERATION_SLA_TARGET_MS };
+    });
+    return Response.json({ items: itemsWithSla, pagination: { page, limit, total, pages: Math.ceil(total / limit) }, filters: { courses: scopedCourses || Object.keys(COURSES), topics: course ? (COURSES[course] || []) : [...new Set(Object.values(COURSES).flat())] } });
 }
 
 export const GET = withApiErrors(handleGET, { route: '/api/moderation/queue', method: 'GET' });

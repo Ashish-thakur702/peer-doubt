@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { BRANDING } from '@/config/branding';
 
 export default function AuthShell({ title, hint, eyebrow = 'unStuck · Stuck at Question Three', children, footer }) {
     return (
@@ -11,6 +12,11 @@ export default function AuthShell({ title, hint, eyebrow = 'unStuck · Stuck at 
                         <span className="auth-brand-mark" aria-hidden="true">u</span>
                         <span><span className="brand-wordmark-un">un</span><span className="brand-wordmark-stuck">Stuck</span></span>
                     </Link>
+
+                    <div className="mt-5 border-l-2 pl-3" style={{ borderColor: BRANDING.accentColor }}>
+                        <p className="text-xs font-semibold" style={{ color: BRANDING.accentColor }}>{BRANDING.universityName}</p>
+                        <p className="mt-1 text-xs text-graphite">{BRANDING.tagline}</p>
+                    </div>
 
                     <p className="auth-story-eyebrow"><span />{eyebrow}</p>
                     <h2 className="auth-story-title">A better answer<br />starts with <em>your question.</em></h2>

@@ -4,12 +4,12 @@ import connectDB from '@/lib/db';
 import Answer from '@/models/Answer';
 import Doubt from '@/models/Doubt';
 import User from '@/models/User';
-import { requireRole } from '@/lib/session';
+import { requirePermission } from '@/lib/session';
 
 const ACCEPTABLE_STATUSES = ['PENDING', 'SUBMITTED', 'PENDING_REVIEW'];
 
 async function handlePATCH(req, { params }) {
-    const { session, error, status } = await requireRole();
+    const { session, error, status } = await requirePermission('canUseStudentFeatures');
     if (error) return Response.json({ msg: error }, { status });
 
     const { id } = await params;

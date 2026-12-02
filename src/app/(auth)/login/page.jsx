@@ -78,7 +78,7 @@ export default function Login() {
                 setServiceNotice(issue);
                 if (issue) return;
                 if (result?.error === 'CredentialsSignin') {
-                    setError('That email, password, or account type does not match. Check your details and try again.');
+                    setError('Your email or password is incorrect, or your account does not match the selected role. Choose the Student, CR / Faculty, or Administrator card assigned to your account.');
                 } else {
                     setError('Sign-in could not be completed. Try again in a moment.');
                 }
@@ -88,7 +88,7 @@ export default function Login() {
             setServiceNotice('');
             const callbackUrl = new URLSearchParams(window.location.search).get('callbackUrl');
             const defaultDestination = form.loginAs === 'admin'
-                ? '/admin/users'
+                ? '/admin/analytics'
                 : form.loginAs === 'academic'
                     ? '/moderation'
                     : '/doubts/mine';

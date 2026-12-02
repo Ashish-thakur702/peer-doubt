@@ -28,7 +28,7 @@ async function cleanup() {
         .limit(2)
         .lean();
     if (doubts.length === 0) {
-        console.log(`No marked development scenario exists in ${database}; nothing was deleted.`);
+        console.info(`No marked development scenario exists in ${database}; nothing was deleted.`);
         return;
     }
     if (doubts.length !== 1) throw new Error('More than one marked test doubt exists; cleanup stopped without deleting anything.');
@@ -67,7 +67,7 @@ async function cleanup() {
     });
     if (answerIds.length) await Answer.deleteMany({ _id: { $in: answerIds }, doubt: doubtId, developmentTestId: TEST_ID, content: TEST_ANSWER });
     await Doubt.deleteOne({ _id: doubtId, developmentTestId: TEST_ID, title: TEST_TITLE, description: TEST_DESCRIPTION });
-    console.log(`Removed the marked development doubt, its test answer, and generated knowledge/audit records from ${database}. User records were not changed.`);
+    console.info(`Removed the marked development doubt, its test answer, and generated knowledge/audit records from ${database}. User records were not changed.`);
 }
 
 cleanup()

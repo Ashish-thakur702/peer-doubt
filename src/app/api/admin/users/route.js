@@ -9,10 +9,12 @@ import Report from '@/models/Report';
 import User from '@/models/User';
 import { COURSES } from '@/lib/courses';
 import { parsePagination, validObjectId } from '@/lib/moderation';
-import { requireRole } from '@/lib/session';
+import { requirePermission } from '@/lib/session';
 import { canRemoveActiveAdmin } from '@/lib/auth/policy.mjs';
+import { hasRole, ROLES } from '@/lib/auth/roles.mjs';
+import { writeAuditLog } from '@/lib/audit-log';
 
-const PROVISIONABLE_ROLES = ['student', 'cr', 'faculty', 'admin'];
+const PROVISIONABLE_ROLES = [ROLES.STUDENT, ROLES.CR, ROLES.FACULTY, ROLES.ADMIN];
 const updateSchema = z.object({
     userId: z.string().regex(/^[a-f\d]{24}$/i),
     role: z.enum(PROVISIONABLE_ROLES).optional(),
@@ -24,11 +26,11 @@ const updateSchema = z.object({
 
 function accountRoles(role, helperEnabled) {
     if (!helperEnabled) return [role];
-    return [...new Set([role, 'student', 'helper'])];
+    return [...new Set([role, ROLES.STUDENT, ROLES.HELPER])];
 }
 
 async function handleGET(req) {
-    const { session, error, status } = await requireRole('admin');
+    const { session, error, status } = await requirePermission('canManageUsers');
     if (error) return Response.json({ msg: error }, { status });
     await connectDB();
     const url = new URL(req.url);
@@ -76,7 +78,7 @@ async function handleGET(req) {
 }
 
 async function handlePATCH(req) {
-    const { session, error, status } = await requireRole('admin');
+    const { session, error, status } = await requirePermission('canManageUsers');
     if (error) return Response.json({ msg: error }, { status });
     let body;
     try { body = await req.json(); } catch { return Response.json({ msg: 'Request body must be valid JSON' }, { status: 400 }); }
@@ -93,7 +95,7 @@ async function handlePATCH(req) {
         await transaction.withTransaction(async () => {
             // Serialize administrator changes against a shared actor record before counting admins.
             const actor = await User.findOneAndUpdate(
-                { _id: session.user.id, $or: [{ roles: 'admin' }, { role: 'admin' }], status: { $ne: 'suspended' }, isSuspended: { $ne: true } },
+                { _id: session.user.id, $or: [{ roles: ROLES.ADMIN }, { role: ROLES.ADMIN }], status: { $ne: 'suspended' }, isSuspended: { $ne: true } },
                 { $inc: { accessControlVersion: 1 } },
                 { new: true, session: transaction }
             ).select('_id').lean();
@@ -102,24 +104,27 @@ async function handlePATCH(req) {
             const target = await User.findById(userId).select('role roles isSuspended status isHelper helperProfile assignedCourses department').session(transaction).lean();
             if (!target) throw Object.assign(new Error('User not found'), { status: 404 });
 
-            const currentRole = target.role && target.role !== 'helper' ? target.role : (target.roles || []).find((item) => item !== 'helper') || 'student';
+            const currentRole = target.role && target.role !== ROLES.HELPER
+                ? target.role
+                : (target.roles || []).find((item) => item !== ROLES.HELPER) || ROLES.STUDENT;
             const nextRole = parsed.data.role || currentRole;
             const assignedCourses = parsed.data.assignedCourses ?? target.assignedCourses ?? [];
             const department = parsed.data.department ?? target.department ?? '';
-            if (nextRole === 'cr' && assignedCourses.length === 0)
+            if (nextRole === ROLES.CR && assignedCourses.length === 0)
                 throw Object.assign(new Error('Assign at least one course to a course representative'), { status: 400 });
-            if (nextRole === 'faculty' && (!department.trim() || assignedCourses.length === 0))
+            if (nextRole === ROLES.FACULTY && (!department.trim() || assignedCourses.length === 0))
                 throw Object.assign(new Error('Faculty access needs a department and at least one course'), { status: 400 });
 
             const helperEnabled = Boolean(target.isHelper || target.helperProfile?.isHelper || target.helperProfile?.isWilling || target.availability || target.helperProfile?.availability);
             const nextRoles = accountRoles(nextRole, helperEnabled);
             const nextSuspended = parsed.data.isSuspended ?? target.isSuspended ?? target.status === 'suspended';
-            const removingActiveAdmin = (target.roles?.includes('admin') || target.role === 'admin') && !nextRoles.includes('admin');
-            const suspendingActiveAdmin = (target.roles?.includes('admin') || target.role === 'admin') && nextSuspended && !(target.isSuspended || target.status === 'suspended');
+            const isTargetAdmin = hasRole(target, ROLES.ADMIN);
+            const removingActiveAdmin = isTargetAdmin && !nextRoles.includes(ROLES.ADMIN);
+            const suspendingActiveAdmin = isTargetAdmin && nextSuspended && !(target.isSuspended || target.status === 'suspended');
             if (removingActiveAdmin || suspendingActiveAdmin) {
                 const remainingAdmins = await User.countDocuments({
                     _id: { $ne: userId },
-                    $or: [{ role: 'admin' }, { roles: 'admin' }],
+                    $or: [{ role: ROLES.ADMIN }, { roles: ROLES.ADMIN }],
                     isSuspended: { $ne: true },
                     status: { $ne: 'suspended' },
                 }).session(transaction);
@@ -134,10 +139,10 @@ async function handlePATCH(req) {
                 status: nextSuspended ? 'suspended' : 'active',
             };
             if (parsed.data.role !== undefined || parsed.data.assignedCourses !== undefined) {
-                update.assignedCourses = ['cr', 'faculty'].includes(nextRole) ? assignedCourses : [];
+                update.assignedCourses = [ROLES.CR, ROLES.FACULTY].includes(nextRole) ? assignedCourses : [];
             }
             if (parsed.data.role !== undefined || parsed.data.department !== undefined) {
-                update.department = nextRole === 'faculty' ? department : '';
+                update.department = nextRole === ROLES.FACULTY ? department : '';
             }
             changed = await User.findByIdAndUpdate(userId, { $set: update }, { new: true, session: transaction, runValidators: true }).select('name role roles status isSuspended assignedCourses department').lean();
             const actions = [];
@@ -153,6 +158,15 @@ async function handlePATCH(req) {
                 entityType: 'user', entityId: userId, action, moderator: session.user.id,
                 reason, relatedEntity: userId, relatedEntityType: 'user',
             })), { session: transaction });
+            await Promise.all(actions.map(({ action, reason }) => writeAuditLog({
+                actorId: session.user.id,
+                actorRole: session.user.roles,
+                action,
+                entityType: 'user',
+                entityId: userId,
+                details: reason,
+                session: transaction,
+            })));
         });
         return Response.json({ ok: true, user: changed });
     } catch (err) {

@@ -4,32 +4,34 @@ import Answer from '@/models/Answer';
 import Doubt from '@/models/Doubt';
 import KnowledgeEntry from '@/models/KnowledgeEntry';
 import KnowledgeBookmark from '@/models/KnowledgeBookmark';
+import { recordUniqueKnowledgeView } from '@/lib/knowledge-service';
 import ModerationLog from '@/models/ModerationLog';
 import { z } from 'zod';
 import { validObjectId } from '@/lib/moderation';
-import { requireRole, requirePermission } from '@/lib/session';
+import { requirePermission } from '@/lib/session';
 import { hasPermission } from '@/lib/auth/roles.mjs';
 import { getModerationCourses } from '@/lib/auth/scope.mjs';
+import { writeAuditLog } from '@/lib/audit-log';
 
 async function handleGET(_req, { params }) {
-    const { session, user, error, status } = await requireRole();
+    const { session, user, error, status } = await requirePermission('canBrowseKnowledge');
     if (error) return Response.json({ msg: error }, { status });
     const { id } = await params;
     if (!validObjectId(id)) return Response.json({ msg: 'Knowledge entry not found' }, { status: 404 });
     await connectDB();
-    const entry = await KnowledgeEntry.findOne({ _id: id, $or: [{ status: 'ACTIVE' }, { status: { $exists: false } }] }).populate('verifiedBy', 'name').populate('doubt', 'title description course topic status flaggedForReview createdAt ratingAverage ratingCount').lean();
+    const entry = await KnowledgeEntry.findOne({ _id: id, published: { $ne: false }, $or: [{ status: 'ACTIVE' }, { status: { $exists: false } }] }).populate('verifiedBy', 'name').populate('doubt', 'title description course topic status flaggedForReview createdAt ratingAverage ratingCount').lean();
     if (!entry) return Response.json({ msg: 'Knowledge entry not found' }, { status: 404 });
     const answer = await Answer.findOne({ _id: entry.answer, status: 'VERIFIED' }).select('content body helper createdAt flaggedForReview').populate('helper', 'name').lean();
     if (!answer) return Response.json({ msg: 'Knowledge entry not found' }, { status: 404 });
-    const canReviewFlagged = hasPermission(session.user, 'canModerate');
+    const canReviewFlagged = hasPermission(session.user, 'canAccessFlagged');
     if ((answer.flaggedForReview || entry.doubt?.flaggedForReview || ['DUPLICATE', 'REJECTED'].includes(entry.doubt?.status)) && !canReviewFlagged)
         return Response.json({ msg: 'Knowledge entry not found' }, { status: 404 });
     const [viewed, bookmarked] = await Promise.all([
-        KnowledgeEntry.findOneAndUpdate({ _id: id, $or: [{ status: 'ACTIVE' }, { status: { $exists: false } }] }, { $inc: { viewCount: 1 } }, { new: true }).select('viewCount').lean(),
+        recordUniqueKnowledgeView(id, session.user.id),
         KnowledgeBookmark.exists({ user: session.user.id, entry: id }),
     ]);
     if (!viewed) return Response.json({ msg: 'Knowledge entry not found' }, { status: 404 });
-    const candidates = await KnowledgeEntry.find({ _id: { $ne: id }, course: entry.course, topic: entry.topic, $or: [{ status: 'ACTIVE' }, { status: { $exists: false } }] })
+    const candidates = await KnowledgeEntry.find({ _id: { $ne: id }, course: entry.course, topic: entry.topic, published: { $ne: false }, $or: [{ status: 'ACTIVE' }, { status: { $exists: false } }] })
         .sort({ helpfulCount: -1, verifiedAt: -1 }).limit(4).select('title course topic verifiedAt helpfulCount answer doubt').lean();
     const [validAnswers, validDoubts] = await Promise.all([
         Answer.distinct('_id', { _id: { $in: candidates.map((item) => item.answer) }, status: 'VERIFIED', flaggedForReview: { $ne: true } }),
@@ -67,6 +69,17 @@ async function handlePATCH(req, { params }) {
         entityType: 'knowledge', entityId: entry._id, action: 'KNOWLEDGE_ARCHIVED', moderator: session.user.id,
         reason: parsed.data.reason, relatedEntity: entry.answer, relatedEntityType: 'answer',
         idempotencyKey: `knowledge:${entry._id}:archived`,
+    });
+    await writeAuditLog({
+        actorId: session.user.id,
+        actorRole: user.roles,
+        action: 'KNOWLEDGE_ARCHIVED',
+        entityType: 'knowledge',
+        entityId: entry._id,
+        details: parsed.data.reason,
+        idempotencyKey: `knowledge:${entry._id}:archived`,
+        isDemoData: Boolean(entry.isDemoData),
+        demoKey: entry.isDemoData ? `${entry.demoKey}:audit:archived` : undefined,
     });
     return Response.json({ ok: true, status: 'ARCHIVED' });
 }

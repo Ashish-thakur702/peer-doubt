@@ -47,7 +47,7 @@ async function MyDoubtsContent() {
             <section className="dashboard-content-grid">
                 <div className="dashboard-list-panel">
                     <div className="dashboard-section-heading"><div><p className="dashboard-kicker">YOUR QUESTIONS</p><h2>Recent doubts</h2><p>Keep track of every explanation and its review status.</p></div><Link href="/doubts/new" className="dashboard-text-link">Ask a question <span aria-hidden="true">↗</span></Link></div>
-            {doubts.length === 0 && <section className="card empty-doubt-card relative isolate overflow-hidden border-slate-900/5 px-5 py-16 text-center shadow-[0_1px_3px_rgba(0,0,0,0.02),0_12px_32px_-8px_rgba(15,23,42,0.06)] sm:px-8">
+            {doubts.length === 0 && <section className="card empty-doubt-card relative isolate overflow-hidden border-rule px-5 py-16 text-center sm:px-8">
                 <div className="empty-doubt-glow" aria-hidden="true" />
                 <div className="relative">
                     <span className="empty-doubt-icon mx-auto flex h-14 w-14 items-center justify-center rounded-2xl" aria-hidden="true">

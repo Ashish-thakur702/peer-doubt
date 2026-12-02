@@ -27,7 +27,7 @@ const PROJECT_COLLECTIONS = new Set([
 ]);
 
 function reportScenario({ inserted, database, doubt, answer }) {
-    console.log(JSON.stringify({
+    console.info(JSON.stringify({
         inserted,
         database,
         collections: ['users', 'doubts', 'answers'],

@@ -1,0 +1,2 @@
+export const MIN_VERIFIED_ENTRIES_PER_UNIT = 3;
+export const FACULTY_INSIGHTS_WEEKS = 8;

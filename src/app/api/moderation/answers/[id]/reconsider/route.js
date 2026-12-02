@@ -9,6 +9,7 @@ import { requirePermission } from '@/lib/session';
 import { notifyUsers } from '@/lib/notifications';
 import { validObjectId } from '@/lib/moderation';
 import { getModerationAnswerFilter, getModerationDoubtFilter } from '@/lib/auth/scope.mjs';
+import { writeAuditLog } from '@/lib/audit-log';
 
 const schema = z.object({ note: z.string().trim().min(3).max(1000) });
 
@@ -37,7 +38,7 @@ async function handlePATCH(req, { params }) {
             if (!doubt) throw Object.assign(new Error('The related doubt is no longer available for review'), { status: 409 });
             const updated = await Answer.findOneAndUpdate(
                 { _id: id, doubt: answer.doubt, status: 'REJECTED' },
-                { $set: { status: 'REVISION_REQUESTED' }, $push: { moderationHistory: { moderator: session.user.id, action: 'RECONSIDERED', reason: parsed.data.note } } },
+                { $set: { status: 'REVISION_REQUESTED', returnToQueue: 'FACULTY' }, $push: { moderationHistory: { moderator: session.user.id, action: 'RECONSIDERED', reason: parsed.data.note } } },
                 { new: true, session: transaction }
             );
             if (!updated) throw Object.assign(new Error('Answer changed during review'), { status: 409 });
@@ -46,6 +47,18 @@ async function handlePATCH(req, { params }) {
                 reason: parsed.data.note, relatedEntity: answer.doubt, relatedEntityType: 'doubt',
                 idempotencyKey: `answer:${id}:reconsider:${updated.updatedAt.getTime()}`,
             }], { session: transaction });
+            await writeAuditLog({
+                actorId: session.user.id,
+                actorRole: user.roles,
+                action: 'RECONSIDERED',
+                entityType: 'answer',
+                entityId: answer._id,
+                details: parsed.data.note,
+                idempotencyKey: `answer:${id}:reconsider:${updated.updatedAt.getTime()}`,
+                isDemoData: Boolean(answer.isDemoData),
+                demoKey: answer.isDemoData ? `${answer.demoKey}:audit:reconsider:${updated.updatedAt.getTime()}` : undefined,
+                session: transaction,
+            });
             result = { helper: answer.helper, doubt: answer.doubt };
         });
         try {

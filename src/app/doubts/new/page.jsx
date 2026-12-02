@@ -3,16 +3,30 @@ import { fetchWithTimeout } from '@/lib/client-fetch';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { COURSES } from '@/lib/courses';
+import { COURSE_CATALOG } from '@/lib/courses';
+import CourseFields from '@/components/CourseFields';
 
 export default function NewDoubt() {
     const router = useRouter();
     const [form, setForm] = useState({
-        title: '', description: '', course: '', topic: '', tags: '', isAnonymous: false,
+        title: '', description: '', course: '', unitNumber: '', topic: '', tags: '', isAnonymous: false,
     });
+    const [courses, setCourses] = useState(COURSE_CATALOG);
     const [similar, setSimilar] = useState([]);
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
+
+    useEffect(() => {
+        let active = true;
+        fetchWithTimeout('/api/courses')
+            .then(async (response) => {
+                if (!response.ok) return;
+                const data = await response.json();
+                if (active && data.courses?.length) setCourses(data.courses);
+            })
+            .catch(() => {});
+        return () => { active = false; };
+    }, []);
 
     // Debounced similar-doubt search
     useEffect(() => {
@@ -23,6 +37,7 @@ export default function NewDoubt() {
         const t = setTimeout(async () => {
             const params = new URLSearchParams({ q });
             if (form.course) params.set('course', form.course);
+            if (form.unitNumber) params.set('unitNumber', form.unitNumber);
             if (form.topic) params.set('topic', form.topic);
             const res = await fetchWithTimeout(`/api/doubts/similar?${params}`);
             if (res.ok && !cancelled) setSimilar(await res.json());
@@ -31,7 +46,7 @@ export default function NewDoubt() {
             cancelled = true;
             clearTimeout(t);
         };
-    }, [form.title, form.description, form.course, form.topic]);
+    }, [form.title, form.description, form.course, form.unitNumber, form.topic]);
 
     async function onSubmit(e) {
         e.preventDefault();
@@ -59,10 +74,10 @@ export default function NewDoubt() {
         }
     }
 
-    const set = (k) => (e) => {
-        const value = e.target.value;
+    const set = (k) => (event) => {
+        const value = event.target.value;
         setForm((current) => ({ ...current, [k]: value }));
-        if (['title', 'description', 'course', 'topic'].includes(k)) setSimilar([]);
+        if (['title', 'description', 'course', 'unitNumber', 'topic'].includes(k)) setSimilar([]);
     };
 
     return (
@@ -70,18 +85,15 @@ export default function NewDoubt() {
             <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-pencil">Ask the class</p><h1 className="mt-1 text-2xl font-bold tracking-tight">What are you stuck on?</h1><p className="mt-2 text-sm leading-6 text-graphite">Add enough detail for a classmate to understand where you need help.</p></div>
             {error && <p role="alert" className="rounded-lg bg-margin/10 p-3 text-sm text-margin">{error}</p>}
 
-            <div className="grid gap-3 sm:grid-cols-2">
-                <label className="space-y-1.5 text-sm font-semibold">Course<select className="field mt-1.5" value={form.course} required
-                    onChange={(e) => { setForm({ ...form, course: e.target.value, topic: '' }); setSimilar([]); }}>
-                    <option value="">Course</option>
-                    {Object.keys(COURSES).map((c) => <option key={c}>{c}</option>)}
-                </select></label>
-                <label className="space-y-1.5 text-sm font-semibold">Topic<select className="field mt-1.5" value={form.topic} required
-                    onChange={set('topic')} disabled={!form.course}>
-                    <option value="">Topic</option>
-                    {(COURSES[form.course] || []).map((t) => <option key={t}>{t}</option>)}
-                </select></label>
-            </div>
+            <CourseFields
+                courses={courses}
+                course={form.course}
+                unitNumber={form.unitNumber}
+                topic={form.topic}
+                onCourseChange={(course) => { setForm((current) => ({ ...current, course, unitNumber: '', topic: '' })); setSimilar([]); }}
+                onUnitChange={(unitNumber) => { setForm((current) => ({ ...current, unitNumber, topic: '' })); setSimilar([]); }}
+                onTopicChange={(topic) => { setForm((current) => ({ ...current, topic })); setSimilar([]); }}
+            />
 
             <label className="block space-y-1.5 text-sm font-semibold">Short title<input className="field" placeholder="e.g. Why does Dijkstra fail with negative edges?" maxLength={150}
                 value={form.title} onChange={set('title')} required />

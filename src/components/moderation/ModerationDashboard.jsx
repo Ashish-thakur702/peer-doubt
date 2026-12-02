@@ -3,41 +3,68 @@ import { fetchWithTimeout } from '@/lib/client-fetch';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { formatDate } from '@/lib/format-date';
+import { useSession } from 'next-auth/react';
+import { isPageAllowedForRole } from '@/lib/navigation.mjs';
+import { getActionLabel } from '@/lib/display-labels.mjs';
+import { formatDurationHours } from '@/lib/format-duration.mjs';
+import { hasPermission } from '@/lib/auth/roles.mjs';
 
 const STAT_CARDS = [
-    { key: 'pendingAnswers', label: 'Answers to review', href: '/moderation/answers', accent: 'text-pencil' },
-    { key: 'verifiedAnswers', label: 'Verified answers', href: '/moderation/answers?status=VERIFIED', accent: 'text-verified' },
-    { key: 'rejectedAnswers', label: 'Rejected answers', href: '/moderation/answers?status=REJECTED', accent: 'text-margin' },
-    { key: 'openReports', label: 'Open reports', href: '/moderation/reports', accent: 'text-margin' },
-    { key: 'verifiedThisWeek', label: 'Verified this week', href: '/moderation/history', accent: 'text-verified' },
-    { key: 'resolvedReports', label: 'Reports resolved', href: '/moderation/reports', accent: 'text-verified' },
-    { key: 'averageVerificationHours', label: 'Average review time (hours)', href: '/moderation/history', accent: 'text-pencil' },
-    { key: 'knowledgeEntries', label: 'Active knowledge entries', href: '/knowledge', accent: 'text-pencil' },
-    { key: 'potentialDuplicatePairs', label: 'Possible duplicate pairs', href: '/moderation/duplicates', accent: 'text-pencil' },
-    { key: 'duplicateDoubts', label: 'Linked duplicates', href: '/moderation/duplicates', accent: 'text-graphite' },
+    { key: 'pendingReviews', label: 'Pending reviews', caption: 'Answers waiting in your review queue.', href: '/moderation/answers', accent: 'text-pencil' },
+    { key: 'openReports', label: 'Open reports', caption: 'All reports currently awaiting a decision.', href: '/moderation/reports', accent: 'text-margin' },
+    { key: 'flaggedReports', label: 'Flagged answers', caption: 'Verified answers with open reports.', href: '/moderation/flagged', accent: 'text-margin' },
+    { key: 'verifiedThisWeek', label: 'Verified this week', caption: 'Answers published this week.', href: '/moderation/history', accent: 'text-verified' },
+    { key: 'potentialDuplicatePairs', label: 'Duplicate merge', caption: 'Potential duplicate pairs to review.', href: '/moderation/duplicates', accent: 'text-pencil' },
+    { key: 'knowledgeEntries', label: 'Knowledge library', caption: 'Active verified entries.', href: '/knowledge', accent: 'text-pencil' },
+    { key: 'averageReviewHours', label: 'Average review time', caption: 'Hours from submission to verification.', href: '/moderation/history', accent: 'text-pencil' },
 ];
 
-const ACTION_LABELS = {
-    VERIFIED: 'Verified an answer', REJECTED: 'Rejected an answer', RESOLVED: 'Resolved a report',
-    DISMISSED: 'Dismissed a report', DUPLICATE_CONFIRMED: 'Linked a duplicate', DUPLICATE_DISMISSED: 'Dismissed a match',
-    REVISION_REQUESTED: 'Requested an answer correction', RECONSIDERED: 'Reopened an answer', FLAGGED: 'Flagged content for review', KNOWLEDGE_ARCHIVED: 'Archived knowledge',
-};
+const REVIEW_PATHS = [
+    ['/moderation/answers', 'Review answers', 'Check helper explanations before they are verified.'],
+    ['/moderation/duplicates', 'Compare similar doubts', 'Confirm a repeated question or dismiss the suggestion.'],
+    ['/moderation/reports', 'Resolve reports', 'Review reported content and document the decision.'],
+    ['/knowledge', 'Browse the library', 'Search verified answers available to students.'],
+];
 
 export default function ModerationDashboard() {
+    const { data: session } = useSession();
     const [data, setData] = useState(null);
     const [error, setError] = useState('');
     const [refreshing, setRefreshing] = useState(false);
+    const canBrowseKnowledge = Boolean(session?.user) && isPageAllowedForRole(session.user.roles || [session.user.role], '/knowledge');
+    const availableReviewPaths = REVIEW_PATHS.filter(([href]) => isPageAllowedForRole(session?.user?.roles || [session?.user?.role].filter(Boolean), href));
+    const userRoles = session?.user?.roles || [session?.user?.role].filter(Boolean);
+    const isAdmin = userRoles.includes('admin');
+    const canViewOverview = hasPermission(userRoles, 'canViewModerationOverview');
+    const visibleCards = STAT_CARDS.filter((stat) => {
+        if (!isPageAllowedForRole(userRoles, stat.href)) return false;
+        if (!canViewOverview && stat.key !== 'pendingReviews') return false;
+        if (stat.key === 'potentialDuplicatePairs') return !isAdmin && isPageAllowedForRole(userRoles, stat.href);
+        if (stat.key === 'knowledgeEntries') return canBrowseKnowledge;
+        if (stat.key === 'flaggedReports') return isPageAllowedForRole(userRoles, '/moderation/flagged');
+        if (stat.key === 'pendingReviews') return isPageAllowedForRole(userRoles, '/moderation/answers');
+        if (stat.key === 'verifiedThisWeek' || stat.key === 'averageReviewHours') return isPageAllowedForRole(userRoles, '/moderation/history');
+        return true;
+    });
 
     const load = useCallback(async () => {
         setRefreshing(true); setError('');
         try {
-            const res = await fetchWithTimeout('/api/moderation/stats');
+            const res = await fetchWithTimeout(canViewOverview
+                ? '/api/moderation/stats'
+                : '/api/moderation/queue?type=answers&status=PENDING&page=1&limit=1');
             const json = await res.json();
             if (!res.ok) throw new Error(json.msg || 'Could not load moderation overview.');
-            setData(json);
+            setData(canViewOverview ? json : {
+                stats: { pendingReviews: json.pagination?.total || 0 },
+                activity: [],
+                recentActivity: [],
+                knowledgeByCourse: [],
+                knowledgeByTopic: [],
+            });
         } catch (err) { setError(err.message); }
         finally { setRefreshing(false); }
-    }, []);
+    }, [canViewOverview]);
 
     useEffect(() => {
         const initial = setTimeout(load, 0);
@@ -53,18 +80,22 @@ export default function ModerationDashboard() {
                     <h2 className="mt-1 max-w-xl text-xl font-bold tracking-tight sm:text-2xl">Good answers become shared class knowledge.</h2>
                     <p className="mt-2 max-w-2xl text-sm leading-6 text-graphite">Check the explanation against the original doubt, record your decision, and keep the library useful for the next student.</p>
                 </div>
-                <Link href="/moderation/answers" className="btn-primary shrink-0">Open answer queue <span aria-hidden="true">→</span></Link>
+                <Link href={isAdmin ? '/moderation/reports' : '/moderation/answers'} className="btn-primary shrink-0">{isAdmin ? 'View reports' : 'Open answer queue'} <span aria-hidden="true">→</span></Link>
             </section>
 
-            {error && <p className="rounded-xl border border-margin/30 bg-margin/10 p-4 text-sm text-margin" role="alert">{error}</p>}
+            {error && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-margin/30 bg-margin/10 p-4"><p className="text-sm text-margin" role="alert">{error}</p><button type="button" className="btn-quiet" onClick={load} disabled={refreshing}>Retry</button></div>}
             <div className="flex justify-end"><button type="button" className="btn-quiet" onClick={load} disabled={refreshing}>{refreshing ? 'Refreshing…' : 'Refresh statistics'}</button></div>
-            <section aria-label="Moderation statistics" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                {STAT_CARDS.map((stat) => (
+            <section aria-label="Moderation statistics" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {visibleCards.map((stat) => (
                     <Link key={stat.key} href={stat.href} className="card block p-5 transition hover:-translate-y-0.5 hover:shadow-[var(--ui-shadow)]">
                         <p className="text-sm font-medium text-graphite">{stat.label}</p>
                         <p className={`mt-3 text-3xl font-bold tracking-tight ${stat.accent}`}>
-                            {data ? (data.stats[stat.key] ?? '—') : <span className="inline-block h-9 w-12 animate-pulse rounded bg-rule" aria-label="Loading" />}
+                            {data ? (stat.key === 'averageReviewHours'
+                                ? formatDurationHours(data.stats[stat.key])
+                                : data.stats[stat.key] ?? '—')
+                                : <span className="inline-block h-9 w-12 animate-pulse rounded bg-rule" aria-label="Loading" />}
                         </p>
+                        <p className="mt-2 text-xs text-graphite">{stat.caption}</p>
                     </Link>
                 ))}
             </section>
@@ -82,7 +113,7 @@ export default function ModerationDashboard() {
                     </div>
                     {data?.recentActivity?.length ? <ul className="mt-4 divide-y divide-rule">
                         {data.recentActivity.map((item) => <li key={item._id} className="flex flex-wrap items-start justify-between gap-2 py-3">
-                            <div><p className="text-sm font-semibold">{ACTION_LABELS[item.action] || item.action}</p><p className="mt-1 text-xs text-graphite">{item.moderator?.name || 'Moderator'} · {item.entityType}</p></div>
+                            <div><p className="text-sm font-semibold">{getActionLabel(item.action)}</p><p className="mt-1 text-xs text-graphite">{item.moderator?.name || 'Moderator'} · {item.entityType}</p></div>
                             <time className="text-xs text-graphite" dateTime={item.createdAt || undefined}>{formatDate(item.createdAt)}</time>
                         </li>)}
                     </ul> : data ? <div className="mt-5 rounded-xl bg-paper p-5 text-sm text-graphite">No moderation activity yet. Completed reviews will appear here.</div> : <div className="mt-5 h-36 animate-pulse rounded-xl bg-paper" aria-label="Loading recent activity" />}
@@ -91,12 +122,7 @@ export default function ModerationDashboard() {
                     <h2 className="text-lg font-bold">Your review paths</h2>
                     <p className="mt-1 text-sm text-graphite">Choose the work that needs attention.</p>
                     <ul className="mt-4 space-y-2">
-                        {[
-                            ['/moderation/answers', 'Review answers', 'Check helper explanations before they are verified.'],
-                            ['/moderation/duplicates', 'Compare similar doubts', 'Confirm a repeated question or dismiss the suggestion.'],
-                            ['/moderation/reports', 'Resolve reports', 'Review reported content and document the decision.'],
-                            ['/knowledge', 'Browse the library', 'Search verified answers available to students.'],
-                        ].map(([href, label, hint]) => <li key={href}><Link href={href} className="group flex items-center justify-between gap-3 rounded-xl p-3 transition hover:bg-paper">
+                        {availableReviewPaths.filter(([href]) => href !== '/knowledge' || canBrowseKnowledge).map(([href, label, hint]) => <li key={href}><Link href={href} className="group flex items-center justify-between gap-3 rounded-xl p-3 transition hover:bg-paper">
                             <span><span className="block text-sm font-semibold group-hover:text-pencil">{label}</span><span className="mt-1 block text-xs leading-5 text-graphite">{hint}</span></span><span className="text-graphite" aria-hidden="true">↗</span>
                         </Link></li>)}
                     </ul>

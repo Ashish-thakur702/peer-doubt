@@ -1,14 +1,30 @@
 export type Role = 'student' | 'helper' | 'cr' | 'faculty' | 'admin';
 export type Permission =
     | 'canModerate'
+    | 'canViewModerationDesk'
+    | 'canViewModerationOverview'
+    | 'canReviewQueue'
+    | 'canViewModerationHistory'
+    | 'canAccessFlagged'
     | 'canVerifyAnswer'
+    | 'canRejectAnswer'
+    | 'canForwardAnswer'
     | 'canReviewReports'
+    | 'canViewReports'
+    | 'canMergeDuplicates'
     | 'canMarkDuplicate'
     | 'canArchiveKnowledge'
     | 'canReconsiderRejected'
     | 'canManageUsers'
-    | 'canHelp'
-    | 'canAskQuestion';
+    | 'canAnswerDoubts'
+    | 'canViewOwnAnswers'
+    | 'canViewHelperAnalytics'
+    | 'canManageHelperProfile'
+    | 'canManageFacultyProfile'
+    | 'canOptIntoHelper'
+    | 'canUseStudentFeatures'
+    | 'canAskQuestion'
+    | 'canViewNotifications';
 
 export const ROLES: Readonly<Record<'STUDENT' | 'HELPER' | 'CR' | 'FACULTY' | 'ADMIN', Role>>;
 export const ROLE_VALUES: readonly Role[];

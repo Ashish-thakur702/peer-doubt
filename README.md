@@ -23,7 +23,7 @@ For Vercel, add these variables in **Project Settings → Environment Variables*
 
 Configure Preview variables separately if you need preview sign-in, and use a stable preview hostname that matches `NEXTAUTH_URL`. Redeploy after changing environment variables. The public landing page remains available when the auth secret is missing, while the login page reports the required production configuration.
 
-The application selects the existing Atlas database `Doubt`; `MONGODB_DB` takes precedence over the URI path. Run `npm run db:init` to create or reuse the application collections and indexes derived from the Mongoose models without inserting documents. The canonical course list remains static in `src/lib/courses.js`; no Course model is required. All team members must use the same cluster, `Doubt` database, and application database user. MongoDB Compass is only a database client; the app connects directly from its backend.
+The application selects the existing Atlas database `Doubt`; `MONGODB_DB` takes precedence over the URI path. Run `npm run db:init` to create or reuse the application collections and indexes derived from the Mongoose models without inserting documents. The canonical course and unit definitions live in `src/lib/courses.js`; the persistent `Course` model stores active catalog records and assigned faculty for course pages and follows. All team members must use the same cluster, `Doubt` database, and application database user. MongoDB Compass is only a database client; the app connects directly from its backend.
 
 Use a dedicated application database user scoped to `readWrite` on `Doubt`; do not put an Atlas administrator credential in app configuration. The application code cannot change Atlas user roles. Add each developer's current IP to Atlas Network Access; do not use unrestricted public access as the default. Percent-encode special characters in the URI username and password. Never use Atlas credentials as application login credentials.
 
@@ -39,6 +39,20 @@ npm run typecheck
 npm test
 npm run build
 ```
+
+### Improvement seed and notification email
+
+The additive local seed uses existing student, helper, faculty, CR, and admin accounts. It never creates or edits users and is safe to run repeatedly:
+
+```sh
+npm run seed:improvements
+```
+
+The script only targets records carrying its `improvements:` demo-key namespace. To remove its own records later, explicitly run `npm run seed:improvements -- --cleanup`; externally referenced demo content is retained. The script refuses production environments.
+
+Email notifications are optional. Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, and `SMTP_FROM_EMAIL` in `.env.local`; leave SMTP host and sender blank to keep email disabled. Set `APP_URL` to the public app URL for links. The app logs once and skips delivery when SMTP is not configured.
+
+Daily digests are not scheduled by the app. Configure a daily job in your hosting environment to run `npm run notifications:digest` from the project directory. The command uses `.env.local`, sends only notifications eligible under each user's digest preference, and reports a summary. Keep SMTP disabled until a working sender is configured.
 ## Module 2: Peer Assistance & Answer Submission
 
 Module 2 is responsible for the peer-learning and doubt-resolution workflow of unStuck. It allows students to volunteer as helpers, browse unresolved academic doubts, claim questions they are capable of answering, and submit explanations to help other students understand difficult concepts.
@@ -97,7 +111,7 @@ Use the shared `Doubt`, `Answer`, `User`, `Report`, `ModerationLog`, `KnowledgeE
 - A helper with the `helper` role claims an open doubt; the status becomes `CLAIMED` and `assignedHelper` is set.
 - A claimed helper posts `content` to `/api/doubts/:id/answers`. The app creates an `Answer` with status `PENDING` and advances the doubt to `ANSWERED`.
 - The asker may accept a pending answer, recording helper reputation; accepted answers remain eligible for moderator review.
-- CRs, faculty, and admins can verify, reject, request correction, and claim pending reviews, subject to server-side course scope. Faculty and admins can reconsider rejected answers and archive knowledge. Verification moves the doubt to `VERIFIED` and upserts one knowledge entry per answer. Rejection reopens the claim for the assigned helper.
+- CRs review and forward or reject answers within their assigned courses. Only faculty and admins can perform final verification and publish knowledge; faculty are limited to their assigned scope. Faculty and admins can reconsider rejected answers and archive knowledge. Verification moves the doubt to `VERIFIED` and upserts one knowledge entry per answer. Rejection reopens the claim for the assigned helper.
 - Duplicate decisions set the newer doubt to `DUPLICATE` and point `duplicateOf` at the retained original. No doubt or answer is deleted.
 
 The moderation queue also reads legacy answer statuses `SUBMITTED`, `PENDING_REVIEW`, and `ACCEPTED`, and both the legacy `body` and current `content` answer fields. New answers should use `PENDING` and `content`. Moderators must not review their own answers.
@@ -137,7 +151,8 @@ The dashboard reports live moderation counts, average verification time, reports
 | --- | --- | --- | --- | --- | --- |
 | Ask, report, rate another question, browse/save verified knowledge | Yes | Yes | Yes | Yes | Yes |
 | Submit or revise own requested answer | No | Yes | No | No | No |
-| Verify/reject/request corrections, manage reports and duplicates | No | No | Assigned courses | Department/courses | All courses |
+| Review, forward or reject answers; manage reports and duplicates | No | No | Assigned courses | Department/courses | All courses |
+| Final answer verification and knowledge publication | No | No | No | Department/courses | All courses |
 | Reconsider rejected answers and archive knowledge | No | No | No | Department/courses | All courses |
 | Grant roles, assign courses, or suspend accounts | No | No | No | No | Yes |
 
@@ -165,3 +180,41 @@ The light/dark palette is defined by CSS variables in `src/app/globals.css`. The
 - `npm run build`: passed.
 - Unauthenticated production API checks returned 401 for auth/me, knowledge, moderation queue/stats, answer verify/reject, reports, admin users, and notifications.
 - Signed-in per-role HTTP/browser walkthrough was not run. This local environment has no `RBAC_TEST_PASSWORD` and no `MONGODB_DNS_SERVERS` override, so the prefixed account seed was not run and no database records were changed.
+
+## Improvement rollout verification (2026-12-01)
+
+- `npm.cmd run lint`: passed.
+- `npm.cmd test`: passed, 16 tests; the permission matrix now correctly denies CR final verification.
+- `npm.cmd run build`: passed with all 54 static pages generated.
+- `npm.cmd run seed:improvements`: run repeatedly against the configured development database; managed counts remained stable. It created 8 courses, 24 follows, 44 doubts, 29 answers, 26 knowledge entries, 6 reports, 30 moderation logs, 30 audit logs, and 8 notifications. The seed read 15 existing users and created or updated none.
+- The seed created indexes idempotently and reported their unique and TTL properties. It adds three overdue faculty-review answers and three answer revisions across the verified examples.
+- Signed-in browser walkthrough, live SMTP delivery, digest scheduling, and mobile-device rendering were not exercised here. Configure SMTP and a host scheduler separately; browser verification remains a manual check.
+
+## Current setup, demo access, and role navigation
+
+Start from `.env.example`, copy it to `.env.local`, and set the MongoDB URI, database name, NextAuth secret, and local URL. Optional settings are `ALLOWED_EMAIL_DOMAINS`, `REGISTRATION_NUMBER_PATTERN`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `APP_URL`, and `ABUSE_WORD_LIST`. Keep secrets local; `.env.local` is not a template to commit.
+
+These are the project commands for adding or resetting demo fixtures. **They connect to MongoDB and write or remove explicitly tagged demo data; do not run them against a shared or production database without approval.** `demo:reset` also resets staged answer state and helper reputation.
+
+```sh
+npm run seed:faculty-cr
+npm run seed:daa
+npm run seed:improvements
+npm run demo:reset
+```
+
+The provisioned course-staff demo accounts are `neha.sharma@unstuck.edu` (faculty), `aman.cr@unstuck.edu` (CR), and `admin@unstuck.edu` (administrator). Seed scripts provide their demo credentials; use the corresponding role card on the login screen. Student and helper accounts are existing accounts and retain their current credentials. Do not use any demo account against production data.
+
+| Role | Navigation |
+| --- | --- |
+| Student | Learn: My doubts, Ask a doubt, Courses, Knowledge library, Exam preparation, Saved knowledge |
+| Helper | Student links plus Review: Help classmates |
+| CR | Student links plus Review: Moderation (first-level review only) |
+| Faculty | Review: Moderation, Course insights; Learn: My courses, Knowledge library, read-only Exam preparation; Administration: Faculty profile |
+| Admin | Learn: Analytics (landing page), Courses, Knowledge library; Review: read-only Reports and moderation overview; Administration: User access, Audit log |
+
+Page authorization uses this same role configuration and direct visits to hidden pages show the 403 access-denied screen. API authorization remains independently enforced. The broad permission matrix above describes API capabilities; for example, administrator APIs retain their moderation permissions while the admin-facing moderation pages remain read-only.
+
+## Data inventory notes
+
+No MongoDB documents or collections were changed or removed for this work. Code usage searches and model declarations show the active course model maps to the conventional `courses` collection and the rate-limit model maps to `ratelimitbuckets`. The similarly named `course` and `ratelimits` collections, if present in the database, may be legacy collections; their contents and usage have not been verified. They are left untouched pending explicit approval. No component, model, or API route was deleted because no additional dead code could be established safely from static references alone.

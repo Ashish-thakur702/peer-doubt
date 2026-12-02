@@ -9,6 +9,8 @@ import { requirePermission } from '@/lib/session';
 import { notifyUsers } from '@/lib/notifications';
 import { validObjectId } from '@/lib/moderation';
 import { getModerationAnswerFilter } from '@/lib/auth/scope.mjs';
+import { writeAuditLog } from '@/lib/audit-log';
+import { hasPermission } from '@/lib/auth/roles.mjs';
 
 const schema = z.object({ note: z.string().trim().min(3).max(1000) });
 const PENDING = ['PENDING', 'SUBMITTED', 'PENDING_REVIEW', 'ACCEPTED'];
@@ -37,7 +39,7 @@ async function handlePATCH(req, { params }) {
             if (answer.reviewAssignedTo && answer.reviewAssignedTo.toString() !== session.user.id) throw Object.assign(new Error('This review is assigned to another moderator'), { status: 409 });
             const changed = await Answer.findOneAndUpdate(
                 { _id: id, doubt: answer.doubt._id, status: answer.status, $or: [{ reviewAssignedTo: null }, { reviewAssignedTo: session.user.id }] },
-                { $set: { status: 'REVISION_REQUESTED' }, $push: { moderationHistory: { moderator: session.user.id, action: 'REVISION_REQUESTED', reason: parsed.data.note } } },
+                { $set: { status: 'REVISION_REQUESTED', returnToQueue: hasPermission(user, 'canVerifyAnswer') ? 'FACULTY' : 'CR' }, $push: { moderationHistory: { moderator: session.user.id, action: 'REVISION_REQUESTED', reason: parsed.data.note } } },
                 { new: true, session: transaction }
             );
             if (!changed) throw Object.assign(new Error('Answer changed during review. Refresh and try again.'), { status: 409 });
@@ -46,6 +48,18 @@ async function handlePATCH(req, { params }) {
                 reason: parsed.data.note, relatedEntity: answer.doubt._id, relatedEntityType: 'doubt',
                 idempotencyKey: `answer:${id}:revision:${changed.updatedAt.getTime()}`,
             }], { session: transaction });
+            await writeAuditLog({
+                actorId: session.user.id,
+                actorRole: user.roles,
+                action: 'REVISION_REQUESTED',
+                entityType: 'answer',
+                entityId: answer._id,
+                details: parsed.data.note,
+                idempotencyKey: `answer:${id}:revision:${changed.updatedAt.getTime()}`,
+                isDemoData: Boolean(answer.isDemoData),
+                demoKey: answer.isDemoData ? `${answer.demoKey}:audit:revision:${changed.updatedAt.getTime()}` : undefined,
+                session: transaction,
+            });
             result = { helper: answer.helper, doubt: answer.doubt._id };
         });
         try {

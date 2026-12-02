@@ -140,7 +140,7 @@ async function main() {
             throw new Error('Atlas did not confirm that sample_mflix was fully removed.');
         }
 
-        console.log(JSON.stringify({
+        console.info(JSON.stringify({
             status: 'DROPPED AFTER VERIFIED BACKUP',
             clusterHost: host,
             database: TARGET_DATABASE,

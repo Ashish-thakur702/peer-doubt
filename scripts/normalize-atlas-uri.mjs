@@ -62,7 +62,7 @@ async function normalizeEnvironmentUri() {
     lines[lineIndex] = `${prefix}${quote}${normalized}${quote}`;
     const finalContents = lines.join(newline);
     await writeFile(envPath, finalContents, 'utf8');
-    console.log('MONGODB_URI syntax normalized and driver-validated. Credentials were not printed.');
+    console.info('MONGODB_URI syntax normalized and driver-validated. Credentials were not printed.');
 }
 
 normalizeEnvironmentUri().catch((error) => {

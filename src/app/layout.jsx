@@ -1,4 +1,5 @@
 import './globals.css';
+import 'katex/dist/katex.min.css';
 import { Suspense } from 'react';
 import Providers from '@/components/Providers';
 import Navbar from '@/components/Navbar';

@@ -13,7 +13,7 @@ export async function getCurrentUser() {
     try {
         await connectDB();
         const user = await User.findById(userId)
-            .select('name email role roles status isSuspended isHelper courses availability helperProfile assignedCourses department')
+            .select('name email role roles status isSuspended isHelper courses availability helperProfile assignedCourses department registrationNumber programme semester section')
             .lean();
         const decision = authorizeCurrentUser({ sessionUser: session.user, currentUser: user });
         if (decision.status !== 200) return { session: null, user: null, error: decision.error, status: decision.status };

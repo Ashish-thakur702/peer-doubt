@@ -3,25 +3,8 @@ import { fetchWithTimeout } from '@/lib/client-fetch';
 
 import { useEffect, useState } from 'react';
 import { formatDateTime } from '@/lib/format-date';
-
-const LABELS = {
-    VERIFIED: 'Verified answer',
-    REJECTED: 'Rejected answer',
-    REVISION_REQUESTED: 'Requested answer revision',
-    RECONSIDERED: 'Reconsidered rejected answer',
-    RESOLVED: 'Resolved report',
-    DISMISSED: 'Dismissed report',
-    FLAGGED: 'Flagged content for review',
-    DUPLICATE_CONFIRMED: 'Confirmed duplicate',
-    DUPLICATE_DISMISSED: 'Dismissed duplicate suggestion',
-    KNOWLEDGE_ARCHIVED: 'Archived knowledge',
-    USER_ACCESS_UPDATED: 'Updated user access',
-    USER_ROLE_CHANGED: 'Changed user role',
-    USER_COURSES_ASSIGNED: 'Assigned moderation courses',
-    USER_DEPARTMENT_UPDATED: 'Updated faculty department',
-    USER_SUSPENDED: 'Suspended account',
-    USER_REACTIVATED: 'Reactivated account',
-};
+import { ACTION_LABELS, MODERATION_ACTIONS, getActionLabel } from '@/lib/display-labels.mjs';
+import CopyIdButton from '@/components/CopyIdButton';
 
 export default function ModerationHistory() {
     const [type, setType] = useState('all');
@@ -73,7 +56,7 @@ export default function ModerationHistory() {
                 <select className="field" value={type} onChange={(event) => { setType(event.target.value); setPage(1); }}><option value="all">All content</option><option value="answer">Answers</option><option value="doubt">Doubts</option><option value="report">Reports</option><option value="knowledge">Knowledge</option><option value="user">User access</option></select>
             </label>
             <label className="space-y-1 text-xs font-semibold text-graphite">Action
-                <select className="field" value={action} onChange={(event) => { setAction(event.target.value); setPage(1); }}><option value="all">All actions</option>{Object.entries(LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select>
+                <select className="field" value={action} onChange={(event) => { setAction(event.target.value); setPage(1); }}><option value="all">All actions</option>{MODERATION_ACTIONS.map((key) => <option key={key} value={key}>{ACTION_LABELS[key]}</option>)}</select>
             </label>
             <label className="space-y-1 text-xs font-semibold text-graphite">Moderator
                 <select className="field" value={moderator} onChange={(event) => { setModerator(event.target.value); setPage(1); }}><option value="">All moderators</option>{moderators.map((person) => <option key={person._id} value={person._id}>{person.name}</option>)}</select>
@@ -90,9 +73,11 @@ export default function ModerationHistory() {
             {loading ? <div className="space-y-3 p-5" aria-label="Loading moderation history">{[1, 2, 3].map((key) => <div className="h-14 animate-pulse rounded-lg bg-paper" key={key} />)}</div> : !items.length ? <div className="px-5 py-12 text-center"><h3 className="font-bold">No decisions found</h3><p className="mt-1 text-sm text-graphite">Try changing the history filters.</p></div> : <ol className="divide-y divide-rule">
                 {items.map((item) => <li key={item._id} className="flex flex-col gap-2 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
                     <div>
-                        <div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-marker px-2.5 py-1 text-xs font-bold">{item.entityType}</span><p className="font-semibold">{LABELS[item.action] || item.action}</p></div>
+                        <div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-marker px-2.5 py-1 text-xs font-bold">{item.entityType}</span><p className="font-semibold">{getActionLabel(item.action)}</p></div>
                         <p className="mt-2 text-sm text-graphite">{item.moderator?.name || 'Moderator'}{item.reason ? ` · ${item.reason}` : ' · No note recorded'}</p>
-                        <p className="mt-1 text-xs text-graphite">Record {item.entityId.toString()}</p>
+                        <p className="mt-2 font-semibold">{item.reference?.title || 'Item no longer available'}</p>
+                        <p className="mt-1 text-sm text-graphite">{[item.reference?.course, item.reference?.unit, item.reference?.personName, item.reference?.personRole].filter(Boolean).join(' · ') || 'Item no longer available'}</p>
+                        <div className="mt-1"><CopyIdButton id={item.entityId} /></div>
                     </div>
                     <time className="shrink-0 text-xs text-graphite" dateTime={item.createdAt || undefined}>{formatDateTime(item.createdAt)}</time>
                 </li>)}

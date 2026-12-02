@@ -142,7 +142,7 @@ async function main() {
         }
         if (await sha256File(metadataPath) !== savedManifest.metadataSha256) throw new Error('Backup metadata checksum verification failed.');
 
-        console.log(JSON.stringify({
+        console.info(JSON.stringify({
             status: 'BACKUP VERIFIED',
             database: DATABASE,
             clusterHost: host,

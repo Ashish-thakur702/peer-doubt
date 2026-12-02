@@ -8,7 +8,7 @@ import { authServiceMessage } from '@/lib/auth/client-messages';
 
 export default function Register() {
     const router = useRouter();
-    const [form, setForm] = useState({ name: '', email: '', password: '' });
+    const [form, setForm] = useState({ name: '', email: '', password: '', registrationNumber: '', programme: '', section: '', semester: '' });
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 
@@ -64,6 +64,25 @@ export default function Register() {
                     <input id="password" type="password" className="field" autoComplete="new-password"
                         placeholder="At least 8 characters" minLength={8} maxLength={72} onChange={set('password')} required />
                 </div>
+                <fieldset className="grid gap-4 rounded-xl border border-rule p-4 sm:grid-cols-2">
+                    <legend className="px-1 text-sm font-semibold">Student details <span className="font-normal text-graphite">(optional)</span></legend>
+                    <div>
+                        <label htmlFor="registrationNumber" className="mb-1 block text-sm font-medium">Registration number</label>
+                        <input id="registrationNumber" className="field" autoComplete="off" maxLength={40} onChange={set('registrationNumber')} />
+                    </div>
+                    <div>
+                        <label htmlFor="programme" className="mb-1 block text-sm font-medium">Programme</label>
+                        <input id="programme" className="field" maxLength={120} placeholder="B.Tech Computer Science" onChange={set('programme')} />
+                    </div>
+                    <div>
+                        <label htmlFor="section" className="mb-1 block text-sm font-medium">Section</label>
+                        <input id="section" className="field" maxLength={20} onChange={set('section')} />
+                    </div>
+                    <div>
+                        <label htmlFor="semester" className="mb-1 block text-sm font-medium">Semester</label>
+                        <input id="semester" type="number" className="field" min={1} max={12} onChange={set('semester')} />
+                    </div>
+                </fieldset>
                 <button className="btn-primary auth-submit w-full" disabled={loading}>
                     {loading ? <><span className="auth-spinner" aria-hidden="true" />Creating account…</> : <>Create account <span aria-hidden="true">→</span></>}
                 </button>

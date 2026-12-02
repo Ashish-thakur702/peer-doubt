@@ -1,3 +1,3 @@
-import ModerationHistory from '@/components/moderation/ModerationHistory';
-export const metadata = { title: 'Access audit' };
-export default function AdminAuditPage() { return <ModerationHistory />; }
+import AuditLogBrowser from '@/components/admin/AuditLogBrowser';
+export const metadata = { title: 'Admin audit log' };
+export default function AdminAuditPage() { return <AuditLogBrowser />; }

@@ -1,22 +1,11 @@
-import { hasRole } from './roles.mjs';
-
-const COURSE_DEPARTMENTS = Object.freeze({
-    DAA: 'Computer Science',
-    OS: 'Computer Science',
-    DBMS: 'Computer Science',
-    CN: 'Computer Science',
-});
+import { hasPermission } from './roles.mjs';
+import { COURSE_BY_CODE } from '../courses.mjs';
 
 export function getModerationCourses(user, courseMap) {
-    if (hasRole(user, 'admin')) return null;
-    if (hasRole(user, 'faculty')) {
-        const assigned = user.assignedCourses || [];
-        if (assigned.length) return [...new Set(assigned.filter((course) => courseMap[course]))];
-        const department = user.department?.trim().toLowerCase();
-        if (!department) return [];
-        return Object.keys(courseMap).filter((course) => COURSE_DEPARTMENTS[course]?.toLowerCase() === department);
+    if (hasPermission(user, 'canManageUsers')) return null;
+    if (hasPermission(user, 'canVerifyAnswer') || hasPermission(user, 'canForwardAnswer')) {
+        return [...new Set((user.assignedCourses || []).filter((course) => courseMap[course]))];
     }
-    if (hasRole(user, 'cr')) return [...new Set((user.assignedCourses || []).filter((course) => courseMap[course]))];
     return [];
 }
 

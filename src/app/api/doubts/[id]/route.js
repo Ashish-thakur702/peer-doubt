@@ -3,19 +3,20 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import connectDB from '@/lib/db';
 import Doubt from '@/models/Doubt';
-import { requireRole } from '@/lib/session';
-import { COURSES } from '@/lib/courses';
+import { requirePermission } from '@/lib/session';
+import { isValidCourseSelection } from '@/lib/course-service';
 
 const updateSchema = z.object({
     title: z.string().trim().min(5).max(150),
     description: z.string().trim().min(10).max(5000),
-    course: z.string(),
-    topic: z.string(),
+    course: z.string().trim().toUpperCase().min(2).max(20),
+    topic: z.string().trim().min(1).max(120),
+    unitNumber: z.coerce.number().int().min(1).max(20).optional(),
     isAnonymous: z.boolean(),
 });
 
 async function handleGET(req, { params }) {
-    const { session, error, status } = await requireRole();
+    const { session, error, status } = await requirePermission('canUseStudentFeatures');
     if (error) return Response.json({ msg: error }, { status });
 
     const { id } = await params;
@@ -32,7 +33,7 @@ async function handleGET(req, { params }) {
 }
 
 async function handlePATCH(req, { params }) {
-    const { session, error, status } = await requireRole();
+    const { session, error, status } = await requirePermission('canUseStudentFeatures');
     if (error) return Response.json({ msg: error }, { status });
 
     const { id } = await params;
@@ -48,8 +49,8 @@ async function handlePATCH(req, { params }) {
     const parsed = updateSchema.safeParse(body);
     if (!parsed.success)
         return Response.json({ msg: parsed.error.issues[0].message }, { status: 400 });
-    if (!COURSES[parsed.data.course]?.includes(parsed.data.topic))
-        return Response.json({ msg: 'Invalid course/topic' }, { status: 400 });
+    if (!await isValidCourseSelection(parsed.data.course, parsed.data.topic, parsed.data.unitNumber))
+        return Response.json({ msg: 'Choose a valid course, unit, and topic.' }, { status: 400 });
 
     await connectDB();
     const current = await Doubt.findById(id).select('author status').lean();

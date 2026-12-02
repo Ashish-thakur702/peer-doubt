@@ -9,6 +9,7 @@ import { requirePermission } from '@/lib/session';
 import { getModerationAnswerFilter } from '@/lib/auth/scope.mjs';
 import { notifyUsers } from '@/lib/notifications';
 import { validObjectId } from '@/lib/moderation';
+import { writeAuditLog } from '@/lib/audit-log';
 
 const schema = z.discriminatedUnion('decision', [
     z.object({ decision: z.literal('FORWARD') }),
@@ -56,17 +57,18 @@ async function handlePATCH(req, { params }) {
             const reason = parsed.data.decision === 'REJECT'
                 ? `${CATEGORY_LABELS[parsed.data.category]}: ${parsed.data.note}`
                 : '';
+            const actionAt = new Date();
             const updated = await Answer.findOneAndUpdate(
                 { _id: id, doubt: answer.doubt._id, status: answer.status },
                 {
                     $set: parsed.data.decision === 'FORWARD'
-                        ? { status: 'FACULTY_PENDING' }
+                        ? { status: 'FACULTY_PENDING', forwardedAt: actionAt }
                         : { status: 'REJECTED' },
                     ...(parsed.data.decision === 'FORWARD'
                         ? { $unset: { reviewAssignedTo: 1, reviewAssignedAt: 1 } }
                         : { $push: { moderationHistory: { moderator: session.user.id, action, reason, createdAt: new Date() } } }),
                     ...(parsed.data.decision === 'FORWARD'
-                        ? { $push: { moderationHistory: { moderator: session.user.id, action, createdAt: new Date() } } }
+                        ? { $push: { moderationHistory: { moderator: session.user.id, action, createdAt: actionAt } } }
                         : {}),
                 },
                 { new: true, session: transaction }
@@ -85,6 +87,18 @@ async function handlePATCH(req, { params }) {
                 idempotencyKey: `answer:${id}:cr:${action.toLowerCase()}`,
                 ...(demoKey ? { isDemoData: true, demoKey } : {}),
             }], { session: transaction });
+            await writeAuditLog({
+                actorId: session.user.id,
+                actorRole: user.roles,
+                action,
+                entityType: 'answer',
+                entityId: answer._id,
+                details: reason || 'Forwarded to faculty review.',
+                idempotencyKey: `answer:${id}:cr:${action.toLowerCase()}:${actionAt.getTime()}`,
+                isDemoData: Boolean(answer.isDemoData),
+                demoKey: answer.isDemoData ? `${answer.demoKey}:audit:cr:${action.toLowerCase()}:${actionAt.getTime()}` : undefined,
+                session: transaction,
+            });
             result = { helper: answer.helper?._id || answer.helper, doubt: answer.doubt._id, status: updated.status, demoKey };
         });
 

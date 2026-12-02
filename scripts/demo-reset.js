@@ -18,7 +18,7 @@ if (process.env.MONGODB_DNS_SERVERS) {
 }
 
 async function resetDemo() {
-    console.log('Resetting demo staged state (Step 2B)...');
+    console.info('Resetting demo staged state (Step 2B)...');
     const { default: connectDB } = await import('../src/lib/db.js');
     const { default: User } = await import('../src/models/User.js');
     const { default: Doubt } = await import('../src/models/Doubt.js');
@@ -38,7 +38,7 @@ async function resetDemo() {
     // 1. Revert helper reputation if it was awarded live during rehearsal
     const liveVerifiedAnswer = await Answer.findOne({ demoKey: 'demo:stage:answer-quicksort-random' });
     if (liveVerifiedAnswer?.demoReputationAwarded) {
-        console.log(`Reverting 10 reputation awarded during rehearsal to helper ${liveVerifiedAnswer.helper}...`);
+        console.info(`Reverting 10 reputation awarded during rehearsal to helper ${liveVerifiedAnswer.helper}...`);
         await User.updateOne(
             { _id: liveVerifiedAnswer.helper },
             { $inc: { 'helperProfile.reputation': -10 } }
@@ -53,21 +53,21 @@ async function resetDemo() {
             { answer: liveVerifiedAnswer?._id },
         ],
     });
-    console.log(`Deleted rehearsal knowledge entries: ${delKnowledge.deletedCount}`);
+    console.info(`Deleted rehearsal knowledge entries: ${delKnowledge.deletedCount}`);
 
     // 3. Remove rehearsal notifications from staged actions
     const delNotif = await Notification.deleteMany({
         isDemoData: true,
         demoKey: /^demo:stage:/,
     });
-    console.log(`Deleted rehearsal notifications: ${delNotif.deletedCount}`);
+    console.info(`Deleted rehearsal notifications: ${delNotif.deletedCount}`);
 
     // 4. Remove rehearsal moderation logs from staged actions
     const delLogs = await ModerationLog.deleteMany({
         isDemoData: true,
         demoKey: /^demo:stage:/,
     });
-    console.log(`Deleted rehearsal moderation logs: ${delLogs.deletedCount}`);
+    console.info(`Deleted rehearsal moderation logs: ${delLogs.deletedCount}`);
 
     // 5. Reset Staged Doubt #1 (Quicksort Random Pivot)
     await Doubt.updateOne(
@@ -158,10 +158,10 @@ async function resetDemo() {
         }
     );
 
-    console.log('Demo staged state successfully restored!');
-    console.log('Ready for live presentation:');
-    console.log('- CR Queue: 2 pending answers ready to review & forward');
-    console.log('- Faculty Queue: 2 forwarded answers ready to verify / reject');
+    console.info('Demo staged state successfully restored!');
+    console.info('Ready for live presentation:');
+    console.info('- CR Queue: 2 pending answers ready to review & forward');
+    console.info('- Faculty Queue: 2 forwarded answers ready to verify / reject');
 }
 
 resetDemo()

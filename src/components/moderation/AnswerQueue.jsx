@@ -3,16 +3,18 @@ import { fetchWithTimeout } from '@/lib/client-fetch';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
+import { hasPermission, hasRole, ROLES } from '@/lib/auth/roles.mjs';
 import StatusBadge from '@/components/StatusBadge';
 import { COURSES } from '@/lib/courses';
 import { formatDateTime } from '@/lib/format-date';
+import { MODERATION_SLA_TARGET_HOURS } from '@/lib/moderation-constants';
+import MarkdownContent from '@/components/MarkdownContent';
 
 const STATUSES = ['PENDING', 'VERIFIED', 'REJECTED'];
 
-export default function AnswerQueue({ initialStatus = 'PENDING', initialPage = '', initialFilters = { q: '', course: '', topic: '', from: '', to: '' } }) {
+export default function AnswerQueue({ initialStatus = 'PENDING', initialPage = '', initialFocusId = '', initialFilters = { q: '', course: '', topic: '', from: '', to: '' } }) {
     const { data: session } = useSession();
-    const roles = session?.user?.roles || [];
-    const isCr = roles.includes('cr') && !roles.includes('faculty') && !roles.includes('admin');
+    const isCr = hasRole(session?.user, ROLES.CR) && !hasPermission(session?.user, 'canVerifyAnswer');
     const [items, setItems] = useState([]);
     const [pagination, setPagination] = useState({ page: 1, pages: 1, total: 0 });
     const [page, setPage] = useState(() => Math.max(1, Number.parseInt(initialPage, 10) || 1));
@@ -48,7 +50,7 @@ export default function AnswerQueue({ initialStatus = 'PENDING', initialPage = '
 
     useEffect(() => {
         if (statusFilter !== 'PENDING') return undefined;
-        const interval = setInterval(load, 7000);
+        const interval = setInterval(load, 15000);
         return () => clearInterval(interval);
     }, [load, statusFilter]);
 
@@ -57,9 +59,15 @@ export default function AnswerQueue({ initialStatus = 'PENDING', initialPage = '
         if (statusFilter !== 'PENDING') params.set('status', statusFilter);
         Object.entries(filters).forEach(([key, value]) => { if (value) params.set(key, value); });
         if (page > 1) params.set('page', String(page));
+        if (initialFocusId) params.set('focus', initialFocusId);
         const query = params.toString();
         window.history.replaceState(window.history.state, '', query ? `/moderation/answers?${query}` : '/moderation/answers');
-    }, [filters, page, statusFilter]);
+    }, [filters, page, statusFilter, initialFocusId]);
+
+    useEffect(() => {
+        if (!initialFocusId || !items.some((item) => item._id === initialFocusId)) return;
+        document.getElementById(`answer-${initialFocusId}`)?.focus();
+    }, [initialFocusId, items]);
 
     async function review(answer, action) {
         setError(''); setMessage('');
@@ -189,7 +197,7 @@ export default function AnswerQueue({ initialStatus = 'PENDING', initialPage = '
             {!loading && !error && items.length === 0 && <div className="card px-5 py-12 text-center"><span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-verified/10 text-xl text-verified" aria-hidden="true">✓</span><h3 className="mt-4 font-bold">Queue is clear</h3><p className="mx-auto mt-1 max-w-md text-sm leading-6 text-graphite">There are no answers waiting for review. New helper submissions will show up here.</p></div>}
 
             {!loading && items.map((answer) => (
-                <article key={answer._id} className="card overflow-hidden">
+                <article key={answer._id} id={`answer-${answer._id}`} tabIndex={answer._id === initialFocusId ? -1 : undefined} className="card overflow-hidden">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule bg-paper/70 px-4 py-3 sm:px-5">
                             <div className="flex flex-wrap items-center gap-2">
                                 <StatusBadge status={answer.status} />
@@ -198,7 +206,11 @@ export default function AnswerQueue({ initialStatus = 'PENDING', initialPage = '
                                         ✓ Verified by {answer.verifiedBy?.name || 'Faculty'}
                                     </span>
                                 )}
-                                <span className="text-xs text-graphite">Submitted {formatDateTime(answer.createdAt)}</span>
+                                <span className="text-xs text-graphite">Submitted {formatDateTime(answer.submittedAt || answer.createdAt)}</span>
+                                {answer.status === 'FACULTY_PENDING' && answer.forwardedAt && <span className="text-xs text-graphite">Forwarded {formatDateTime(answer.forwardedAt)}</span>}
+                                {['PENDING', 'SUBMITTED', 'PENDING_REVIEW', 'ACCEPTED', 'FACULTY_PENDING'].includes(answer.status)
+                                    && answer.slaOverdue
+                                    && <span className="rounded-full bg-warning/10 px-2.5 py-1 text-xs font-bold text-warning">SLA &gt; {MODERATION_SLA_TARGET_HOURS}h</span>}
                                 {answer.reviewAssignedTo && <span className="text-xs text-graphite">Assigned to {answer.reviewAssignedTo.name || 'Moderator'}</span>}
                             </div>
                         {answer.doubt?._id && <Link href={`/doubts/${answer.doubt._id}`} className="text-sm font-semibold text-pencil hover:underline">Open doubt ↗</Link>}
@@ -208,7 +220,7 @@ export default function AnswerQueue({ initialStatus = 'PENDING', initialPage = '
                             <p className="text-xs font-bold uppercase tracking-[0.12em] text-graphite">Original doubt</p>
                             {answer.doubt ? <>
                                 <h3 className="mt-2 text-lg font-bold leading-snug">{answer.doubt.title}</h3>
-                                <p className="mt-1 text-xs font-semibold text-pencil">{answer.doubt.course} <span className="text-graphite">·</span> {answer.doubt.topic}</p>
+                                <p className="mt-1 text-xs font-semibold text-pencil">{answer.doubt.course}{answer.doubt.unitNumber ? ` · Unit ${answer.doubt.unitNumber}` : ''} <span className="text-graphite">·</span> {answer.doubt.topic}</p>
                                 <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-graphite">{answer.doubt.description}</p>
                             </> : <p className="mt-2 text-sm text-margin">The linked doubt could not be loaded.</p>}
                         </section>
@@ -217,7 +229,8 @@ export default function AnswerQueue({ initialStatus = 'PENDING', initialPage = '
                                 <p className="text-xs font-bold uppercase tracking-[0.12em] text-graphite">Helper explanation</p>
                                 <p className="text-xs text-graphite">{answer.helper?.name || 'Helper'}{Number.isFinite(answer.helper?.helperProfile?.reputation) ? ` · ${answer.helper.helperProfile.reputation} reputation` : ''}</p>
                             </div>
-                            <p className="mt-3 whitespace-pre-wrap text-sm leading-6">{answer.content || answer.body}</p>
+                            <MarkdownContent className="mt-3 text-sm leading-6">{answer.content || answer.body}</MarkdownContent>
+                            {answer.revisions?.length > 0 && <details className="mt-3 text-xs text-graphite"><summary className="cursor-pointer font-semibold">Answer version history ({answer.revisions.length})</summary><ol className="mt-2 space-y-2">{answer.revisions.map((revision, index) => <li key={`${answer._id}-revision-${index}`} className="rounded-lg border border-rule p-2"><p className="font-semibold">Version {index + 1} · {revision.editedBy?.name || 'Helper'} · {formatDateTime(revision.editedAt || revision.createdAt)}</p><p className="mt-1 whitespace-pre-wrap">{revision.text || revision.content}</p></li>)}</ol></details>}
                             {answer.moderationHistory?.length > 0 && <details className="mt-3 text-xs text-graphite"><summary className="cursor-pointer font-semibold">Review history ({answer.moderationHistory.length})</summary><ul className="mt-2 space-y-1">{answer.moderationHistory.map((entry, index) => <li key={`${entry.action}-${index}`}>{entry.action} · {entry.moderator?.name || 'Moderator'} · {formatDateTime(entry.createdAt)}{entry.reason ? ` · ${entry.reason}` : ''}</li>)}</ul></details>}
                         </section>
                     </div>
@@ -267,7 +280,7 @@ export default function AnswerQueue({ initialStatus = 'PENDING', initialPage = '
                         </div>
                     </div>
                     }
-                    {statusFilter === 'REJECTED' && session?.user?.roles?.includes('faculty') && <div className="border-t border-rule p-4 sm:p-5"><label className="block text-sm font-semibold" htmlFor={`reconsider-${answer._id}`}>Faculty reconsideration note</label><textarea id={`reconsider-${answer._id}`} rows={2} maxLength={1000} className="field mt-2" value={reasons[answer._id] || ''} onChange={(event) => setReasons((current) => ({ ...current, [answer._id]: event.target.value }))} placeholder="Why should the helper revise and resubmit this answer?" /><button type="button" className="btn-primary mt-3" disabled={!!busy} onClick={() => review(answer, 'reconsider')}>Reopen for correction</button></div>}
+                    {statusFilter === 'REJECTED' && hasPermission(session?.user, 'canReconsiderRejected') && <div className="border-t border-rule p-4 sm:p-5"><label className="block text-sm font-semibold" htmlFor={`reconsider-${answer._id}`}>Faculty reconsideration note</label><textarea id={`reconsider-${answer._id}`} rows={2} maxLength={1000} className="field mt-2" value={reasons[answer._id] || ''} onChange={(event) => setReasons((current) => ({ ...current, [answer._id]: event.target.value }))} placeholder="Why should the helper revise and resubmit this answer?" /><button type="button" className="btn-primary mt-3" disabled={!!busy} onClick={() => review(answer, 'reconsider')}>Reopen for correction</button></div>}
                 </article>
             ))}
             {!loading && pagination.pages > 1 && <div className="flex items-center justify-between"><button type="button" className="btn-quiet" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Previous</button><span className="text-sm text-graphite">Page {page} of {pagination.pages} · {pagination.total} answers</span><button type="button" className="btn-quiet" disabled={page >= pagination.pages} onClick={() => setPage((current) => current + 1)}>Next</button></div>}

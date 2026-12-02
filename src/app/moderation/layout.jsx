@@ -1,10 +1,14 @@
 import ModerationNav from '@/components/moderation/ModerationNav';
 import { redirect } from 'next/navigation';
-import { requirePermission } from '@/lib/session';
+import { requireAuth } from '@/lib/session';
+import { isPageAllowedForRole } from '@/lib/navigation.mjs';
 
 export default async function ModerationLayout({ children }) {
-    const { error, status } = await requirePermission('canModerate');
+    const { user, error, status } = await requireAuth();
     if (error) redirect(status === 401 ? '/login' : '/access-denied');
+    if (!isPageAllowedForRole(user.roles, '/moderation') && !isPageAllowedForRole(user.roles, '/moderation/answers')) {
+        redirect('/access-denied');
+    }
 
     return (
         <div className="mx-auto max-w-7xl px-4 py-7 sm:px-6 lg:px-8">

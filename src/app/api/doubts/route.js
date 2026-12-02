@@ -2,14 +2,18 @@ import { withApiErrors } from '@/lib/api-errors';
 import { z } from 'zod';
 import connectDB from '@/lib/db';
 import Doubt from '@/models/Doubt';
-import { requireRole } from '@/lib/session';
-import { COURSES } from '@/lib/courses';
+import { requirePermission } from '@/lib/session';
+import { isValidCourseSelection } from '@/lib/course-service';
+import { consumeRateLimit } from '@/lib/rate-limit';
+import { RATE_LIMITS } from '@/lib/security-constants.mjs';
+import { findAbusiveText } from '@/lib/abuse-filter.mjs';
 
 const schema = z.object({
-    title: z.string().min(5).max(150),
-    description: z.string().min(10).max(5000),
-    course: z.string(),
-    topic: z.string(),
+    title: z.string().trim().min(5).max(150),
+    description: z.string().trim().min(10).max(5000),
+    course: z.string().trim().toUpperCase().min(2).max(20),
+    topic: z.string().trim().min(1).max(120),
+    unitNumber: z.coerce.number().int().min(1).max(20).optional(),
     tags: z.array(z.string().trim().min(1).max(40)).max(8).optional().default([])
         .refine((tags) => new Set(tags.map((tag) => tag.toLowerCase())).size === tags.length, {
             message: 'Tags must be unique',
@@ -18,7 +22,9 @@ const schema = z.object({
 });
 
 async function handlePOST(req) {
-    const { session, error, status } = await requireRole();
+    const limited = await consumeRateLimit(req, RATE_LIMITS.doubtSubmission);
+    if (limited) return limited;
+    const { session, error, status } = await requirePermission('canUseStudentFeatures');
     if (error) return Response.json({ msg: error }, { status });
 
     let body;
@@ -30,10 +36,12 @@ async function handlePOST(req) {
     const parsed = schema.safeParse(body);
     if (!parsed.success)
         return Response.json({ msg: parsed.error.issues[0].message }, { status: 400 });
+    const abuseMessage = findAbusiveText([parsed.data.title, parsed.data.description, ...parsed.data.tags]);
+    if (abuseMessage) return Response.json({ msg: abuseMessage }, { status: 400 });
 
-    const { course, topic } = parsed.data;
-    if (!COURSES[course]?.includes(topic))
-        return Response.json({ msg: 'Invalid course/topic' }, { status: 400 });
+    const { course, topic, unitNumber } = parsed.data;
+    if (!await isValidCourseSelection(course, topic, unitNumber))
+        return Response.json({ msg: 'Choose a valid course, unit, and topic.' }, { status: 400 });
 
     await connectDB();
     const doubt = await Doubt.create({ ...parsed.data, author: session.user.id });
@@ -41,7 +49,7 @@ async function handlePOST(req) {
 }
 
 async function handleGET(req) {
-    const { session, error, status } = await requireRole();
+    const { session, error, status } = await requirePermission('canUseStudentFeatures');
     if (error) return Response.json({ msg: error }, { status });
 
     await connectDB();

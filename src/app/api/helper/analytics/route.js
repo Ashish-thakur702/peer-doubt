@@ -3,10 +3,10 @@ import mongoose from 'mongoose';
 import connectDB from '@/lib/db';
 import Answer from '@/models/Answer';
 import AnswerFeedback from '@/models/AnswerFeedback';
-import { requireRole } from '@/lib/session';
+import { requirePermission } from '@/lib/session';
 
 async function handleGET() {
-    const { session, error, status } = await requireRole('helper');
+    const { session, error, status } = await requirePermission('canViewHelperAnalytics');
     if (error) return Response.json({ msg: error }, { status });
     await connectDB();
     const helper = session.user.id;

@@ -3,6 +3,7 @@ import path from 'node:path';
 import dns from 'node:dns';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
+import { DAA_SEEDED_KNOWLEDGE } from '../src/lib/daa-seed-metadata.mjs';
 
 // Load .env.local if not already loaded in environment
 if (!process.env.MONGODB_URI) {
@@ -36,9 +37,10 @@ async function main() {
     const { default: KnowledgeEntry } = await import('../src/models/KnowledgeEntry.js');
     const { default: ModerationLog } = await import('../src/models/ModerationLog.js');
     const { default: Notification } = await import('../src/models/Notification.js');
+    const { COURSE_CATALOG } = await import('../src/lib/courses.mjs');
 
     if (process.argv.includes('--cleanup')) {
-        console.log('Running cleanup for demo data (isDemoData: true)...');
+        console.info('Running cleanup for demo data (isDemoData: true)...');
         await connectDB();
 
         const [u, d, a, k, m, n] = await Promise.all([
@@ -50,19 +52,19 @@ async function main() {
             Notification.deleteMany({ isDemoData: true }),
         ]);
 
-        console.log('Cleanup completed:');
-        console.log(`- Users removed: ${u.deletedCount}`);
-        console.log(`- Doubts removed: ${d.deletedCount}`);
-        console.log(`- Answers removed: ${a.deletedCount}`);
-        console.log(`- Knowledge entries removed: ${k.deletedCount}`);
-        console.log(`- Moderation logs removed: ${m.deletedCount}`);
-        console.log(`- Notifications removed: ${n.deletedCount}`);
+        console.info('Cleanup completed:');
+        console.info(`- Users removed: ${u.deletedCount}`);
+        console.info(`- Doubts removed: ${d.deletedCount}`);
+        console.info(`- Answers removed: ${a.deletedCount}`);
+        console.info(`- Knowledge entries removed: ${k.deletedCount}`);
+        console.info(`- Moderation logs removed: ${m.deletedCount}`);
+        console.info(`- Notifications removed: ${n.deletedCount}`);
         return;
     }
 
-    console.log('Connecting to database via app connectDB helper...');
+    console.info('Connecting to database via app connectDB helper...');
     await connectDB();
-    console.log(`Connected to database: ${mongoose.connection.db.databaseName}`);
+    console.info(`Connected to database: ${mongoose.connection.db.databaseName}`);
 
     // Look up EXISTING students and helpers
     const existingUsers = await User.find({}).lean();
@@ -80,9 +82,9 @@ async function main() {
     const raviHelper = helpers.find((u) => u.email === 'ravimishra@gmail.com') || helpers[1] || helpers[0];
     const ashishHelper = helpers.find((u) => u.email === 'ashishpersonalteam@gmail.com') || helpers[2] || helpers[0];
 
-    console.log('Reusing existing users:');
-    console.log(`- Students: ${priyaStudent.name} (${priyaStudent.email}), ${rahulStudent.name} (${rahulStudent.email}), ${snehaStudent.name} (${snehaStudent.email})`);
-    console.log(`- Helpers: ${arjunHelper.name} (${arjunHelper.email}), ${raviHelper.name} (${raviHelper.email}), ${ashishHelper.name} (${ashishHelper.email})`);
+    console.info('Reusing existing users:');
+    console.info(`- Students: ${priyaStudent.name} (${priyaStudent.email}), ${rahulStudent.name} (${rahulStudent.email}), ${snehaStudent.name} (${snehaStudent.email})`);
+    console.info(`- Helpers: ${arjunHelper.name} (${arjunHelper.email}), ${raviHelper.name} (${raviHelper.email}), ${ashishHelper.name} (${ashishHelper.email})`);
 
     // STEP 1: CREATE THE ACCOUNTS
     const facultyPasswordHash = await bcrypt.hash('Faculty@123', 12);
@@ -158,9 +160,9 @@ async function main() {
         { upsert: true, new: true, setDefaultsOnInsert: true }
     );
 
-    console.log(`Admin account ready: ${adminUser.email} (${adminUser._id})`);
-    console.log(`Faculty account ready: ${facultyUser.email} (${facultyUser._id})`);
-    console.log(`CR account ready: ${crUser.email} (${crUser._id})`);
+    console.info(`Admin account ready: ${adminUser.email} (${adminUser._id})`);
+    console.info(`Faculty account ready: ${facultyUser.email} (${facultyUser._id})`);
+    console.info(`CR account ready: ${crUser.email} (${crUser._id})`);
 
     async function upsertDoubt(demoKey, data) {
         return Doubt.findOneAndUpdate(
@@ -171,9 +173,33 @@ async function main() {
     }
 
     async function upsertAnswer(demoKey, data) {
+        const answerData = { ...data };
+        if (answerData.status === 'VERIFIED') {
+            const toValidDate = (value) => {
+                const date = value ? new Date(value) : null;
+                return date && Number.isFinite(date.getTime()) ? date : null;
+            };
+            const verifiedHistory = [...(answerData.moderationHistory || [])]
+                .reverse()
+                .find((item) => item.action === 'VERIFIED');
+            const verifiedAt = toValidDate(answerData.verifiedAt)
+                || toValidDate(verifiedHistory?.createdAt)
+                || toValidDate(answerData.createdAt)
+                || new Date();
+            const submittedAt = toValidDate(answerData.submittedAt);
+            const safeSubmittedAt = submittedAt && submittedAt <= verifiedAt
+                ? submittedAt
+                : new Date(verifiedAt.getTime() - 2 * HOURS_MS);
+            const forwardedAt = toValidDate(answerData.forwardedAt);
+            answerData.submittedAt = safeSubmittedAt;
+            answerData.forwardedAt = forwardedAt && forwardedAt >= safeSubmittedAt && forwardedAt <= verifiedAt
+                ? forwardedAt
+                : new Date(safeSubmittedAt.getTime() + Math.floor((verifiedAt.getTime() - safeSubmittedAt.getTime()) / 2));
+            answerData.verifiedAt = verifiedAt;
+        }
         return Answer.findOneAndUpdate(
             { demoKey },
-            { $set: { ...data, isDemoData: true, demoKey } },
+            { $set: { ...answerData, isDemoData: true, demoKey } },
             { upsert: true, new: true, setDefaultsOnInsert: true }
         );
     }
@@ -206,15 +232,17 @@ async function main() {
     // 1. Quicksort Canonical Doubt & Verified Answer
     const qsCanonicalDate = pastDate(6, 2, 4);
     const qsForwardDate = new Date(qsCanonicalDate.getTime() - 2 * HOURS_MS);
+    const qsCanonicalMetadata = DAA_SEEDED_KNOWLEDGE['demo:knowledge:quicksort-canonical'];
     const qsCanonicalDoubt = await upsertDoubt('demo:doubt:quicksort-canonical', {
-        title: 'Quicksort time complexity explained',
-        description: 'Explain the best, average, and worst-case time complexity of Quicksort. Why does the worst case occur on sorted arrays with a naive pivot, and how can randomized pivot selection or median-of-three avoid it?',
+        title: qsCanonicalMetadata.title,
+        description: qsCanonicalMetadata.question,
         course: 'DAA',
-        topic: 'Complexity',
+        topic: qsCanonicalMetadata.topic,
+        unitNumber: qsCanonicalMetadata.unitNumber,
         author: priyaStudent._id,
         status: 'VERIFIED',
         assignedHelper: arjunHelper._id,
-        tags: ['quicksort', 'complexity', 'divide-and-conquer', 'algorithms'],
+        tags: qsCanonicalMetadata.tags,
         duplicateLinkCount: 2,
         createdAt: new Date(qsForwardDate.getTime() - 4 * HOURS_MS),
     });
@@ -263,16 +291,13 @@ If the first or last element is chosen deterministically as the pivot in an alre
     });
 
     await upsertKnowledge('demo:knowledge:quicksort-canonical', {
+        ...qsCanonicalMetadata,
         answer: qsCanonicalAnswer._id,
         doubt: qsCanonicalDoubt._id,
         verifiedBy: facultyUser._id,
         verifiedAt: qsCanonicalDate,
-        title: 'Quicksort time complexity explained',
         course: 'DAA',
-        topic: 'Complexity',
-        question: qsCanonicalDoubt.description,
         answerContent: qsCanonicalAnswerContent,
-        tags: ['quicksort', 'complexity', 'divide-and-conquer', 'algorithms'],
         helpfulCount: 14,
         viewCount: 68,
         status: 'ACTIVE',
@@ -316,7 +341,8 @@ If the first or last element is chosen deterministically as the pivot in an alre
         title: 'Why is quicksort worst case O(n^2)?',
         description: 'Why is quicksort worst case O(n^2)? Does it only happen when the array is sorted, and how does the partition divide the elements in that case?',
         course: 'DAA',
-        topic: 'Complexity',
+        topic: qsCanonicalMetadata.topic,
+        unitNumber: qsCanonicalMetadata.unitNumber,
         author: rahulStudent._id,
         status: 'DUPLICATE',
         duplicateOf: qsCanonicalDoubt._id,
@@ -340,7 +366,8 @@ If the first or last element is chosen deterministically as the pivot in an alre
         title: 'Quicksort worst case complexity on sorted input',
         description: 'Can someone explain why quicksort takes O(n^2) on sorted inputs? Is there a way to prevent this without switching to merge sort?',
         course: 'DAA',
-        topic: 'Complexity',
+        topic: qsCanonicalMetadata.topic,
+        unitNumber: qsCanonicalMetadata.unitNumber,
         author: snehaStudent._id,
         status: 'DUPLICATE',
         duplicateOf: qsCanonicalDoubt._id,
@@ -363,13 +390,11 @@ If the first or last element is chosen deterministically as the pivot in an alre
     const verifiedHistory = [
         {
             key: 'master-theorem',
-            title: 'Master Theorem applicability for T(n) = 2T(n/2) + n log n',
-            topic: 'Divide and Conquer',
+            ...DAA_SEEDED_KNOWLEDGE['demo:knowledge:master-theorem'],
             student: rahulStudent,
             helper: raviHelper,
             rating: 5,
             weeks: 7,
-            tags: ['recurrence', 'master-theorem', 'divide-and-conquer', 'complexity'],
             feedback: 'Precise application of Master Theorem Case 2 logarithmic extension. Clean algebraic derivation.',
             answer: `For recurrence T(n) = 2T(n/2) + n log n:
 Here a = 2, b = 2, and f(n) = n log n.
@@ -385,13 +410,11 @@ Notice this cannot be solved by the basic 3-case Master Theorem because f(n) is 
         },
         {
             key: 'dijkstra-bellman',
-            title: 'Dijkstra vs Bellman-Ford on graphs with negative edge weights',
-            topic: 'Graph Algorithms',
+            ...DAA_SEEDED_KNOWLEDGE['demo:knowledge:dijkstra-bellman'],
             student: snehaStudent,
             helper: arjunHelper,
             rating: 5,
             weeks: 5,
-            tags: ['graphs', 'dijkstra', 'bellman-ford', 'shortest-paths'],
             feedback: 'Strong counterexample clearly illustrating why Dijkstra greedy choice fails with negative weights.',
             answer: `Dijkstra's algorithm relies on the greedy property: once a vertex u is marked visited (extracted from min-priority queue), its distance dist[u] is assumed permanently optimal and never relaxed again.
 With negative edge weights, this greedy invariant breaks:
@@ -405,13 +428,11 @@ Bellman-Ford solves this by relaxing all |E| edges |V|-1 times. Since any simple
         },
         {
             key: 'knapsack-dp',
-            title: '0/1 Knapsack vs Fractional Knapsack Dynamic Programming approach',
-            topic: 'Dynamic Programming',
+            ...DAA_SEEDED_KNOWLEDGE['demo:knowledge:knapsack-dp'],
             student: priyaStudent,
             helper: ashishHelper,
             rating: 4,
             weeks: 3,
-            tags: ['knapsack', 'dynamic-programming', 'greedy', 'optimization'],
             feedback: 'Clear distinction between greedy choice property and optimal substructure. Well-structured DP table example.',
             answer: `The fundamental distinction between 0/1 Knapsack and Fractional Knapsack lies in whether items can be subdivided:
 
@@ -426,13 +447,11 @@ Time Complexity: O(n * W), where W is capacity (pseudo-polynomial). Space can be
         },
         {
             key: 'floyd-warshall',
-            title: 'Floyd-Warshall all-pairs shortest paths time complexity derivation',
-            topic: 'Complexity',
+            ...DAA_SEEDED_KNOWLEDGE['demo:knowledge:floyd-warshall'],
             student: rahulStudent,
             helper: arjunHelper,
             rating: 5,
             weeks: 2,
-            tags: ['floyd-warshall', 'all-pairs', 'graphs', 'dynamic-programming'],
             feedback: 'Clean formulation of the intermediate vertex recurrence and triply-nested loop complexity.',
             answer: `Floyd-Warshall computes shortest paths between all pairs of vertices in a directed graph in O(V³) time using dynamic programming.
 
@@ -452,13 +471,11 @@ Space Complexity: O(V²) since state k only depends on state k-1.`,
         },
         {
             key: 'huffman-greedy',
-            title: 'Huffman Coding optimality proof using Greedy Choice Property',
-            topic: 'Greedy',
+            ...DAA_SEEDED_KNOWLEDGE['demo:knowledge:huffman-greedy'],
             student: snehaStudent,
             helper: raviHelper,
             rating: 4,
             weeks: 1,
-            tags: ['huffman', 'greedy', 'prefix-codes', 'compression'],
             feedback: 'Accurate inductive proof. Sibling swap lemma is correctly formulated.',
             answer: `Huffman coding builds an optimal prefix-free binary code using a greedy bottom-up tree construction:
 
@@ -472,14 +489,23 @@ Replacing x and y with a composite node z with freq(z) = freq(x) + freq(y) reduc
         },
     ];
 
+    const daaCourse = COURSE_CATALOG.find(({ code }) => code === 'DAA');
+    for (const item of verifiedHistory) {
+        const unit = daaCourse?.units.find(({ unitNumber }) => unitNumber === item.unitNumber);
+        if (!unit?.topics.includes(item.topic) || /^Academic doubt/i.test(item.title)) {
+            throw new Error(`Invalid seeded DAA topic or title for ${item.key}.`);
+        }
+    }
+
     for (const item of verifiedHistory) {
         const vDate = pastDate(item.weeks, 3, 2);
         const fwdDate = new Date(vDate.getTime() - 2 * HOURS_MS);
         const doubt = await upsertDoubt(`demo:doubt:${item.key}`, {
             title: item.title,
-            description: `Academic doubt regarding ${item.title} in ${item.topic}.`,
+            description: item.question,
             course: 'DAA',
             topic: item.topic,
+            unitNumber: item.unitNumber,
             author: item.student._id,
             status: 'VERIFIED',
             assignedHelper: item.helper._id,
@@ -509,6 +535,7 @@ Replacing x and y with a composite node z with freq(z) = freq(x) + freq(y) reduc
             title: item.title,
             course: 'DAA',
             topic: item.topic,
+            unitNumber: item.unitNumber,
             question: doubt.description,
             answerContent: item.answer,
             tags: item.tags,
@@ -962,7 +989,7 @@ Key reasons this prevents the O(n²) worst case:
         moderationHistory: [],
     });
 
-    console.log('Demo seed completed successfully!');
+    console.info('Demo seed completed successfully!');
     const counts = {
         users: await User.countDocuments({ isDemoData: true }),
         doubts: await Doubt.countDocuments({ isDemoData: true }),
@@ -971,7 +998,7 @@ Key reasons this prevents the O(n²) worst case:
         moderationLogs: await ModerationLog.countDocuments({ isDemoData: true }),
         notifications: await Notification.countDocuments({ isDemoData: true }),
     };
-    console.log('Current Demo Documents Count:', counts);
+    console.info('Current Demo Documents Count:', counts);
 }
 
 main()

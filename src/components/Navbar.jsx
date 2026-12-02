@@ -6,8 +6,9 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useSession, signOut } from 'next-auth/react';
 import { useEffect, useRef, useState } from 'react';
 import { useTheme } from '@/components/Providers';
-import { getNavigationLinks } from '@/lib/navigation.mjs';
-import { roleLabel, getPrimaryRole } from '@/lib/auth/roles.mjs';
+import { getNavigationGroups } from '@/lib/navigation.mjs';
+import { roleLabel, getPrimaryRole, hasPermission } from '@/lib/auth/roles.mjs';
+import { BRANDING } from '@/config/branding';
 
 const ICONS = {
     inbox: <><path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v12a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><path d="M4 14h4l1.5 2h5L16 14h4"/></>,
@@ -34,14 +35,15 @@ function Icon({ name, size = 18 }) {
 
 function iconFor(href) {
     return ({
-        '/doubts/mine': 'inbox', '/doubts/new': 'plus', '/helper': 'users',
-        '/helper/profile': 'sparkles', '/knowledge': 'book', '/knowledge/saved': 'bookmark',
-        '/moderation': 'shield', '/admin/users': 'settings',
+        '/doubts/mine': 'inbox', '/doubts/new': 'plus', '/courses': 'book', '/helper': 'users',
+        '/helper/profile': 'sparkles', '/knowledge': 'book', '/knowledge/exam-prep': 'book', '/knowledge/saved': 'bookmark',
+        '/moderation': 'shield', '/faculty/profile': 'sparkles', '/admin/users': 'settings', '/admin/analytics': 'sparkles', '/admin/audit': 'settings',
+        '/faculty/courses': 'book', '/faculty/insights': 'sparkles', '/admin/knowledge': 'book',
     })[href] || 'inbox';
 }
 
-function Brand({ compact = false }) {
-    return <Link href="/doubts/mine" className="app-brand" aria-label="unStuck home">
+function Brand({ compact = false, href = '/doubts/mine' }) {
+    return <Link href={href} className="app-brand" aria-label="unStuck home">
         <span className="brand-mark" aria-hidden="true">uS</span>
         <span className="app-brand-word"><span>un</span>Stuck</span>
         {!compact && <span className="app-brand-pulse" aria-hidden="true"/>}
@@ -70,30 +72,28 @@ export default function Navbar() {
         ? freshRoleState.roles
         : (session?.user?.roles || (session?.user?.role ? [session.user.role] : []));
     const currentRole = session ? getPrimaryRole(roles) : null;
-    const links = session ? getNavigationLinks(roles) : [];
+    const navGroups = session ? getNavigationGroups(roles) : [];
+    const links = navGroups.flatMap(({ items }) => items);
+    const canViewNotifications = hasPermission(roles, 'canViewNotifications');
     const navLinks = links.filter((item) => item.href !== '/notifications');
-    const roleShortcut = roles.includes('helper') ? '/helper'
-        : roles.some((role) => ['cr', 'faculty', 'admin'].includes(role)) ? '/moderation'
-            : '/knowledge';
-    const mobilePrimary = ['/doubts/mine', '/doubts/new', roleShortcut, '/knowledge']
-        .filter((href, index, list) => list.indexOf(href) === index)
-        .map((href) => navLinks.find((item) => item.href === href))
-        .filter(Boolean)
-        .slice(0, 3);
-    const mobileMore = [...navLinks.filter((item) => !mobilePrimary.some((primary) => primary.href === item.href)), { href: '/notifications', label: 'Notifications' }];
+    const mobilePrimary = navLinks.slice(0, 3);
+    const mobileMore = [
+        ...navLinks.filter((item) => !mobilePrimary.some((primary) => primary.href === item.href)),
+        ...(canViewNotifications ? [{ href: '/notifications', label: 'Notifications' }] : []),
+    ];
     const activePage = [...navLinks].sort((a, b) => b.href.length - a.href.length).find((item) => pathname === item.href || pathname.startsWith(`${item.href}/`));
     const initials = (session?.user?.name || session?.user?.email || 'U').split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
     const shortName = session?.user?.name?.trim().split(/\s+/)[0] || 'there';
 
     const baseCommands = navLinks.map((item) => ({ ...item, kind: 'page' }));
-    if (session) baseCommands.push({ href: '/notifications', label: 'Notifications', kind: 'page' });
+    if (session && canViewNotifications) baseCommands.push({ href: '/notifications', label: 'Notifications', kind: 'page' });
     const needle = query.trim().toLowerCase();
     const commands = needle ? baseCommands.filter((item) => item.label.toLowerCase().includes(needle)) : baseCommands;
     if (needle) commands.push({ href: `/knowledge?q=${encodeURIComponent(query.trim())}`, label: `Search knowledge for “${query.trim()}”`, kind: 'search' });
     const visibleCommands = commands.slice(0, 8);
 
     useEffect(() => {
-        if (!session) return undefined;
+        if (!session || !hasPermission(session.user, 'canViewNotifications')) return undefined;
         let active = true;
         async function refresh() {
             try {
@@ -183,18 +183,19 @@ export default function Navbar() {
 
     return <>
         <aside className={`app-sidebar ${collapsed ? 'is-collapsed' : ''}`} aria-label="Main navigation">
-            <div className="sidebar-brand-row"><Brand/><button type="button" className="sidebar-collapse" onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}><Icon name="collapse" size={17}/></button></div>
-            <div className="sidebar-label">LEARNING SPACE</div>
+            <div className="sidebar-brand-row"><Brand href={links[0]?.href || '/profile'}/><button type="button" className="sidebar-collapse" onClick={() => setCollapsed((value) => !value)} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}><Icon name="collapse" size={17}/></button></div>
             <nav className="sidebar-links">
-                {navLinks.map((item) => {
-                    const active = activePage?.href === item.href;
-                    return <Link key={item.href} href={item.href} aria-current={active ? 'page' : undefined} title={collapsed ? item.label : undefined} onClick={() => { setUserMenuOpen(false); setMobileMenuOpen(false); setPaletteOpen(false); }} className={`sidebar-link ${active ? 'is-active' : ''}`}>
-                        <span className="sidebar-link-icon"><Icon name={iconFor(item.href)}/></span><span className="sidebar-link-label">{item.label}</span>{active && <span className="sidebar-active-dot" aria-hidden="true"/>}
-                    </Link>;
-                })}
+                {navGroups.map((group) => <section key={group.heading} className="sidebar-group">
+                    <h2 className="sidebar-label">{group.heading}</h2>
+                    {group.items.map((item) => {
+                        const active = activePage?.href === item.href;
+                        return <Link key={item.href} href={item.href} aria-current={active ? 'page' : undefined} title={collapsed ? item.label : undefined} onClick={() => { setUserMenuOpen(false); setMobileMenuOpen(false); setPaletteOpen(false); }} className={`sidebar-link ${active ? 'is-active' : ''}`}>
+                            <span className="sidebar-link-icon"><Icon name={iconFor(item.href)}/></span><span className="sidebar-link-label">{item.label}</span>{active && <span className="sidebar-active-dot" aria-hidden="true"/>}
+                        </Link>;
+                    })}
+                </section>)}
             </nav>
             <div className="sidebar-bottom">
-                <div className="sidebar-note"><span className="sidebar-note-icon"><Icon name="sparkles" size={17}/></span><span><strong>Keep learning together</strong><small>Good questions make good notes.</small></span></div>
                 <div className="sidebar-user">
                     <span className="user-avatar" aria-hidden="true">{initials}</span><span className="sidebar-user-copy"><strong>{session.user.name || 'Student'}</strong><small>{roleLabel(currentRole)}</small></span>
                 </div>
@@ -202,14 +203,14 @@ export default function Navbar() {
         </aside>
 
         <header className="app-topbar">
-            <div className="topbar-context"><span className="topbar-context-label">{activePage?.label || 'Workspace'}</span><span className="topbar-context-separator">/</span><span className="topbar-context-welcome">Good to see you, {shortName}</span></div>
+            <div className="topbar-context"><span className="topbar-context-label">{activePage?.label || 'Workspace'}</span><span className="topbar-context-separator">/</span><span className="topbar-context-welcome">{BRANDING.universityName} · Good to see you, {shortName}</span></div>
             <div className="topbar-actions">
                 <button type="button" className="topbar-search" onClick={() => { setQuery(''); setActiveCommand(0); setPaletteOpen(true); setUserMenuOpen(false); }} aria-label="Search or jump to a page"><Icon name="search"/><span>Search anything</span><kbd><span>⌘</span>K</kbd></button>
-                <Link href="/notifications" className="topbar-icon-button notification-action" aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`} title="Notifications"><Icon name="bell"/>{unread > 0 && <span className="notification-dot">{unread > 99 ? '99+' : unread}</span>}</Link>
+                {canViewNotifications && <Link href="/notifications" className="topbar-icon-button notification-action" aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`} title="Notifications"><Icon name="bell"/>{unread > 0 && <span className="notification-dot">{unread > 99 ? '99+' : unread}</span>}</Link>}
                 <button type="button" className="topbar-icon-button" onClick={toggleTheme} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title="Change appearance"><Icon name={theme === 'dark' ? 'sun' : 'moon'}/></button>
                 <div className="topbar-profile" ref={userMenuRef}>
                     <button type="button" className="topbar-profile-button" onClick={() => setUserMenuOpen((value) => !value)} aria-expanded={userMenuOpen} aria-haspopup="menu"><span className="user-avatar">{initials}</span><span className="topbar-profile-name">{session.user.name || 'Account'}</span><Icon name="chevron" size={14}/></button>
-                    {userMenuOpen && <div className="user-menu" role="menu"><div className="user-menu-heading"><span className="user-avatar">{initials}</span><span><strong>{session.user.name || 'Account'}</strong><small>{session.user.email || roleLabel(currentRole)}</small></span></div><div className="user-menu-role">{roleLabel(currentRole)}</div><button type="button" role="menuitem" className="user-menu-item" onClick={() => signOut({ callbackUrl: '/login' })}><span>Log out</span><Icon name="logout" size={15}/></button></div>}
+                    {userMenuOpen && <div className="user-menu" role="menu"><div className="user-menu-heading"><span className="user-avatar">{initials}</span><span><strong>{session.user.name || 'Account'}</strong><small>{session.user.email || roleLabel(currentRole)}</small></span></div><div className="user-menu-role">{roleLabel(currentRole)}</div><Link href="/profile" role="menuitem" className="user-menu-item" onClick={() => setUserMenuOpen(false)}><span>My profile</span><Icon name="users" size={15}/></Link><button type="button" role="menuitem" className="user-menu-item" onClick={() => signOut({ callbackUrl: '/login' })}><span>Log out</span><Icon name="logout" size={15}/></button></div>}
                 </div>
             </div>
         </header>

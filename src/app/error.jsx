@@ -2,6 +2,6 @@
 
 import RouteError from '@/components/RouteError';
 
-export default function ErrorPage(props) {
-    return <RouteError {...props} />;
+export default function AppError(props) {
+    return <RouteError {...props} area="the app" />;
 }

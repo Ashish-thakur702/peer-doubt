@@ -6,11 +6,11 @@ import Doubt from '@/models/Doubt';
 import KnowledgeEntry from '@/models/KnowledgeEntry';
 import User from '@/models/User';
 import { notifyUsers } from '@/lib/notifications';
-import { requireRole } from '@/lib/session';
+import { requirePermission } from '@/lib/session';
 import { validObjectId } from '@/lib/moderation';
 
 async function handleGET(_req, { params }) {
-    const { session, error, status } = await requireRole();
+    const { session, error, status } = await requirePermission('canUseStudentFeatures');
     if (error) return Response.json({ msg: error }, { status });
     const { id } = await params;
     if (!validObjectId(id)) return Response.json({ msg: 'Answer not found' }, { status: 404 });
@@ -27,7 +27,7 @@ async function handleGET(_req, { params }) {
 }
 
 async function handlePUT(req, { params }) {
-    const { session, error, status } = await requireRole();
+    const { session, error, status } = await requirePermission('canUseStudentFeatures');
     if (error) return Response.json({ msg: error }, { status });
     const { id } = await params;
     if (!validObjectId(id)) return Response.json({ msg: 'Answer not found' }, { status: 404 });
@@ -67,7 +67,7 @@ async function handlePUT(req, { params }) {
     if (saved) {
         const delta = oldVote === undefined ? (body.helpful ? 1 : 0) : Number(body.helpful) - Number(oldVote);
         if (delta) await KnowledgeEntry.updateOne(
-            { answer: id, status: 'ACTIVE' },
+            { answer: id, status: 'ACTIVE', published: { $ne: false } },
             [{ $set: { helpfulCount: { $max: [0, { $add: [{ $ifNull: ['$helpfulCount', 0] }, delta] }] } } }]
         );
         if (oldVote === undefined || oldVote !== body.helpful) {

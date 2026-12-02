@@ -3,10 +3,12 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import connectDB from '@/lib/db';
 import Doubt from '@/models/Doubt';
+import Notification from '@/models/Notification';
 import { recordModerationAction, validObjectId } from '@/lib/moderation';
 import { notifyUsers } from '@/lib/notifications';
 import { requirePermission } from '@/lib/session';
 import { getModerationDoubtFilter } from '@/lib/auth/scope.mjs';
+import { writeAuditLog } from '@/lib/audit-log';
 
 const schema = z.object({ decision: z.enum(['CONFIRM', 'DISMISS']), originalDoubtId: z.string(), reason: z.string().trim().max(1000).optional().default('') });
 
@@ -33,8 +35,9 @@ async function handlePATCH(req, { params }) {
                 Doubt.findOne({ _id: parsed.data.originalDoubtId, ...getModerationDoubtFilter(user) }).session(transaction),
             ]);
             if (!candidate || !original) throw Object.assign(new Error('Doubt not found'), { status: 404 });
-            if (candidate.course !== original.course || candidate.topic !== original.topic)
-                throw Object.assign(new Error('The retained original must have the same course and topic'), { status: 400 });
+            if (candidate.course !== original.course || candidate.topic !== original.topic
+                || (candidate.unitNumber && original.unitNumber && candidate.unitNumber !== original.unitNumber))
+                throw Object.assign(new Error('The retained original must have the same course, unit, and topic'), { status: 400 });
             if (original.status === 'DUPLICATE' || original.status === 'REJECTED')
                 throw Object.assign(new Error('Original doubt is unavailable or already linked as a duplicate'), { status: 409 });
 
@@ -56,6 +59,14 @@ async function handlePATCH(req, { params }) {
                         { $inc: { duplicateLinkCount: 1 } }, { session: transaction }
                     );
                     if (!lockedOriginal) throw Object.assign(new Error('Original doubt changed during review. Refresh and try again.'), { status: 409 });
+                    await Notification.updateMany(
+                        { doubt: candidate._id },
+                        [{ $set: {
+                            doubt: original._id,
+                            href: { $replaceOne: { input: '$href', find: `/doubts/${candidate._id}`, replacement: `/doubts/${original._id}` } },
+                        } }],
+                        { session: transaction },
+                    );
                 } else {
                     result = { author: candidate.author, title: original.title, candidate: candidate._id, original: original._id, changed: false };
                 }
@@ -64,11 +75,35 @@ async function handlePATCH(req, { params }) {
                     reason: parsed.data.reason, relatedEntity: original._id, relatedEntityType: 'doubt',
                     idempotencyKey: `duplicate:${candidate._id}:${original._id}:confirmed`, session: transaction,
                 });
+                await writeAuditLog({
+                    actorId: session.user.id,
+                    actorRole: user.roles,
+                    action: 'DUPLICATE_CONFIRMED',
+                    entityType: 'doubt',
+                    entityId: candidate._id,
+                    details: `Linked to canonical question ${original._id}. ${parsed.data.reason}`.trim(),
+                    idempotencyKey: `duplicate:${candidate._id}:${original._id}:confirmed`,
+                    isDemoData: Boolean(candidate.isDemoData),
+                    demoKey: candidate.isDemoData ? `${candidate.demoKey}:audit:duplicate-confirmed` : undefined,
+                    session: transaction,
+                });
             } else {
                 await recordModerationAction({
                     entityType: 'doubt', entityId: candidate._id, action: 'DUPLICATE_DISMISSED', moderator: session.user.id,
                     reason: parsed.data.reason, relatedEntity: original._id, relatedEntityType: 'doubt',
                     idempotencyKey: `duplicate:${candidate._id}:${original._id}:dismissed`, session: transaction,
+                });
+                await writeAuditLog({
+                    actorId: session.user.id,
+                    actorRole: user.roles,
+                    action: 'DUPLICATE_DISMISSED',
+                    entityType: 'doubt',
+                    entityId: candidate._id,
+                    details: parsed.data.reason,
+                    idempotencyKey: `duplicate:${candidate._id}:${original._id}:dismissed`,
+                    isDemoData: Boolean(candidate.isDemoData),
+                    demoKey: candidate.isDemoData ? `${candidate.demoKey}:audit:duplicate-dismissed` : undefined,
+                    session: transaction,
                 });
                 result = { candidate: candidate._id, original: original._id, dismissed: true };
             }

@@ -8,6 +8,7 @@ const doubtSchema = new mongoose.Schema(
         description: { type: String, required: true, maxlength: 5000 },
         course: { type: String, required: true },
         topic: { type: String, required: true },
+        unitNumber: { type: Number, min: 1, max: 20 },
         tags: {
             type: [{ type: String, trim: true, maxlength: 40 }],
             default: [],
@@ -46,7 +47,9 @@ const doubtSchema = new mongoose.Schema(
 doubtSchema.index({ title: 'text', description: 'text' });
 doubtSchema.index({ author: 1, createdAt: -1 });
 doubtSchema.index({ course: 1, topic: 1, createdAt: -1 });
+doubtSchema.index({ course: 1, unitNumber: 1, status: 1, createdAt: -1 });
 doubtSchema.index({ status: 1, createdAt: -1 });
+doubtSchema.index({ createdAt: 1, status: 1 });
 doubtSchema.index({ 'ratings.user': 1 });
 
 export default mongoose.models.Doubt || mongoose.model('Doubt', doubtSchema);

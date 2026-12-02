@@ -2,10 +2,10 @@ import { withApiErrors } from '@/lib/api-errors';
 import connectDB from '@/lib/db';
 import User from '@/models/User';
 import Doubt from '@/models/Doubt';
-import { requireRole } from '@/lib/session';
+import { requirePermission } from '@/lib/session';
 
 async function handleGET() {
-    const { session, error, status } = await requireRole('helper');
+    const { session, error, status } = await requirePermission('canAnswerDoubts');
     if (error) return Response.json({ msg: error }, { status });
 
     await connectDB();

@@ -6,7 +6,10 @@ import Doubt from '@/models/Doubt';
 import Answer from '@/models/Answer';
 import User from '@/models/User';
 import { notifyUsers } from '@/lib/notifications';
-import { requireRole } from '@/lib/session';
+import { requirePermission } from '@/lib/session';
+import { consumeRateLimit } from '@/lib/rate-limit';
+import { RATE_LIMITS } from '@/lib/security-constants.mjs';
+import { findAbusiveText } from '@/lib/abuse-filter.mjs';
 
 const schema = z.object({
     content: z.string().trim().min(10, 'Write at least 10 characters').max(10000).optional(),
@@ -16,7 +19,9 @@ const schema = z.object({
 });
 
 async function handlePOST(req, { params }) {
-    const { session, error, status } = await requireRole('helper');
+    const limited = await consumeRateLimit(req, RATE_LIMITS.answerSubmission);
+    if (limited) return limited;
+    const { session, error, status } = await requirePermission('canAnswerDoubts');
     if (error) return Response.json({ msg: error }, { status });
 
     const { id } = await params;
@@ -30,6 +35,8 @@ async function handlePOST(req, { params }) {
     }
     const parsed = schema.safeParse(body);
     if (!parsed.success) return Response.json({ msg: parsed.error.issues[0].message }, { status: 400 });
+    const abuseMessage = findAbusiveText(parsed.data.content || parsed.data.body);
+    if (abuseMessage) return Response.json({ msg: abuseMessage }, { status: 400 });
 
     await connectDB();
     const doubt = await Doubt.findOneAndUpdate(
