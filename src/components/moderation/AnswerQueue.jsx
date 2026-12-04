@@ -50,7 +50,7 @@ export default function AnswerQueue({ initialStatus = 'PENDING', initialPage = '
 
     useEffect(() => {
         if (statusFilter !== 'PENDING') return undefined;
-        const interval = setInterval(load, 15000);
+        const interval = setInterval(load, 30000);
         return () => clearInterval(interval);
     }, [load, statusFilter]);
 
