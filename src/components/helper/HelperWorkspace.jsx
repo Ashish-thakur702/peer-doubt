@@ -34,8 +34,17 @@ export default function HelperWorkspace() {
     }, []);
 
     useEffect(() => {
-        const timer = setTimeout(() => { load(); }, 0);
-        return () => clearTimeout(timer);
+        const initialTimer = setTimeout(() => { load(); }, 0);
+        const refreshTimer = setInterval(() => { load(); }, 30000);
+        const refreshWhenVisible = () => {
+            if (document.visibilityState === 'visible') load();
+        };
+        document.addEventListener('visibilitychange', refreshWhenVisible);
+        return () => {
+            clearTimeout(initialTimer);
+            clearInterval(refreshTimer);
+            document.removeEventListener('visibilitychange', refreshWhenVisible);
+        };
     }, [load]);
 
     async function claim(doubtId) {
