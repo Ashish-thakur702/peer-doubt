@@ -1,4 +1,4 @@
-import { COURSES } from '../courses.js';
+import { COURSES } from '../courses.mjs';
 import { getModerationCourses as getScopedCourses, hasModerationCourseAccess as hasCourseAccess } from './scope-policy.mjs';
 
 export function getModerationCourses(user) {

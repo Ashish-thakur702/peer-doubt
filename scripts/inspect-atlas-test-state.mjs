@@ -27,7 +27,7 @@ async function inspect() {
         ]),
     ]);
 
-    console.log(JSON.stringify({
+    console.info(JSON.stringify({
         database: mongoose.connection.db.databaseName,
         collections: collections.map((collection) => collection.name).sort(),
         projectRecordCounts: {

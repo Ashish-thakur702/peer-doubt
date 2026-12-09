@@ -3,10 +3,10 @@ import mongoose from 'mongoose';
 import connectDB from '@/lib/db';
 import User from '@/models/User';
 import Doubt from '@/models/Doubt';
-import { requireRole } from '@/lib/session';
+import { requirePermission } from '@/lib/session';
 
 async function handlePOST(_req, { params }) {
-    const { session, error, status } = await requireRole('helper');
+    const { session, error, status } = await requirePermission('canAnswerDoubts');
     if (error) return Response.json({ msg: error }, { status });
 
     const { id } = await params;

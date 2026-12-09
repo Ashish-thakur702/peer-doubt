@@ -3,12 +3,12 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import connectDB from '@/lib/db';
 import Doubt from '@/models/Doubt';
-import { requireRole } from '@/lib/session';
+import { requirePermission } from '@/lib/session';
 
 const schema = z.object({ rating: z.number().int().min(1).max(5) });
 
 async function handlePUT(req, { params }) {
-    const { session, error, status } = await requireRole();
+    const { session, error, status } = await requirePermission('canUseStudentFeatures');
     if (error) return Response.json({ msg: error }, { status });
 
     const { id } = await params;

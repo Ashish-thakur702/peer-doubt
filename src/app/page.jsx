@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import StatusTimeline from '@/components/StatusTimeLine';
+import { getLandingRoute } from '@/lib/navigation.mjs';
 
 const FLOW = [
     ['01', 'Ask clearly', 'Give the question a course, a topic, and enough context for someone to meet you where you are.'],
@@ -16,7 +17,7 @@ async function LandingContent() {
     // The login health check gives the exact setup message when NEXTAUTH_SECRET is absent.
     const missingProductionSecret = process.env.NODE_ENV === 'production' && !authOptions.secret;
     const session = missingProductionSecret ? null : await getServerSession(authOptions);
-    if (session) redirect('/doubts/mine');
+    if (session) redirect(getLandingRoute(session.user?.roles || [session.user?.role]));
 
     return (
         <div className="overflow-hidden">
@@ -77,7 +78,7 @@ async function LandingContent() {
                 </div>
             </section>
 
-            <section className="bg-pencil text-[#111214]"><div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-8 px-5 py-16 sm:px-8 lg:flex-row lg:items-end lg:px-12"><div><p className="text-xs font-bold uppercase tracking-[0.2em] opacity-70">Your next question is welcome here</p><h2 className="mt-4 max-w-2xl text-4xl font-semibold leading-[0.95] tracking-[-0.05em] sm:text-6xl">Make the stuck part useful.</h2></div><div><p className="max-w-xs text-sm leading-6 opacity-75">Create an account with your college email and bring your first doubt to the class.</p><div className="mt-5 flex flex-wrap gap-3"><Link href="/register" className="btn bg-[#111214] text-[#f2f0ea]">Create account</Link><Link href="/login" className="btn-quiet border-[#111214]/30 text-[#111214]">Log in</Link></div></div></div></section>
+            <section className="bg-pencil text-pencil-contrast"><div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-8 px-5 py-16 sm:px-8 lg:flex-row lg:items-end lg:px-12"><div><p className="text-xs font-bold uppercase tracking-[0.2em] opacity-70">Your next question is welcome here</p><h2 className="mt-4 max-w-2xl text-4xl font-semibold leading-[0.95] tracking-[-0.05em] sm:text-6xl">Make the stuck part useful.</h2></div><div><p className="max-w-xs text-sm leading-6 opacity-75">Create an account with your college email and bring your first doubt to the class.</p><div className="mt-5 flex flex-wrap gap-3"><Link href="/register" className="btn bg-paper text-ink">Create account</Link><Link href="/login" className="btn-quiet border-pencil-contrast/30 text-pencil-contrast">Log in</Link></div></div></div></section>
             <footer className="border-t border-rule bg-sheet"><div className="mx-auto max-w-7xl px-5 py-6 text-xs font-semibold uppercase tracking-[0.15em] text-graphite sm:px-8 lg:px-12">unStuck / class knowledge, kept in motion</div></footer>
         </div>
     );

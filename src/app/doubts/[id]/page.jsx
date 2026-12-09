@@ -14,9 +14,12 @@ import AnswerForm from '@/components/AnswerForm';
 import AcceptButton from '@/components/AcceptButton';
 import QuestionRating from '@/components/QuestionRating';
 import ReportButton from '@/components/ReportButton';
+import MarkdownContent from '@/components/MarkdownContent';
 import EditDoubtForm from '@/components/EditDoubtForm';
 import AnswerFeedback from '@/components/AnswerFeedback';
 import User from '@/models/User';
+import { hasPermission } from '@/lib/auth/roles.mjs';
+import { getRank } from '@/lib/gamification/config';
 
 async function DoubtDetailContent({ params }) {
     const { id } = await params;
@@ -28,10 +31,10 @@ async function DoubtDetailContent({ params }) {
 
     const doubt = await Doubt.findById(id).populate('author', 'name').populate('duplicateOf', 'title course topic status').lean();
     if (!doubt) notFound();
-    const viewer = await User.findById(session.user.id).select('roles').lean();
-    const canSeeFlagged = viewer?.roles?.some((role) => ['cr', 'faculty', 'admin'].includes(role));
+    const viewer = await User.findById(session.user.id).select('role roles').lean();
+    const canSeeFlagged = hasPermission(viewer, 'canViewReports');
     const answers = await Answer.find({ doubt: doubt._id })
-        .populate('helper', 'name')
+        .populate('helper', 'name helperProfile.reputation')
         .populate('verifiedBy', 'name')
         .populate('moderationHistory.moderator', 'name')
         .populate('revisions.editedBy', 'name')
@@ -56,6 +59,7 @@ async function DoubtDetailContent({ params }) {
                 {inFlow ? <StatusTimeline status={doubt.status} /> : <StatusBadge status={doubt.status} />}
                 {doubt.flaggedForReview && !canSeeFlagged ? <div className="mt-5 rounded-lg border border-margin/30 bg-margin/10 p-4 text-sm text-margin">This question is temporarily hidden while the moderation team reviews a report.</div> : <>
                 <h1 className="mt-8 text-2xl font-semibold leading-snug tracking-tight">{doubt.title}</h1>
+                {doubt.bountyPoints > 0 && <p className="mt-3 inline-flex rounded-full bg-marker px-3 py-1 text-xs font-bold uppercase text-ink">Bounty · +{doubt.bountyPoints} points</p>}
                 <p className="mt-2 text-sm text-graphite">
                     {doubt.topic} in {doubt.course}. Asked by {authorName} on {date}.
                 </p>
@@ -119,7 +123,7 @@ async function DoubtDetailContent({ params }) {
                     return (
                         <article key={answer._id.toString()} id={`answer-${answer._id}`} className="border-l-4 border-ink/80 bg-sheet py-4 pl-5 pr-4">
                             <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-                                <span className="font-medium">{answer.helper?.name || 'Peer helper'}</span>
+                                <span className="font-medium">{answer.helper?.name || 'Peer helper'} <span className="ml-2 rounded-full bg-paper px-2 py-1 text-[10px] font-bold uppercase text-pencil">{getRank(answer.helper?.helperProfile?.reputation || 0).name}</span></span>
                                 <StatusBadge status={answer.status} />
                             </div>
                             {answer.status === 'VERIFIED' && <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-verified/10 px-3 py-1 text-xs font-semibold text-verified motion-safe:animate-pulse">✓ Verified by {answer.verifiedBy?.name || 'Faculty'}</p>}
@@ -129,15 +133,15 @@ async function DoubtDetailContent({ params }) {
                                     {decision.createdAt ? ` · ${formatDate(decision.createdAt)}` : ''}
                                 </p>
                             )}
-                            {answer.flaggedForReview && !canSeeFlagged ? <p className="mt-3 rounded-lg bg-margin/10 p-3 text-sm text-margin">This answer is temporarily hidden while the moderation team reviews a report.</p> : <p className="mt-3 max-w-prose whitespace-pre-wrap font-serif text-[17px] leading-[1.75]">{content}</p>}
+                            {answer.flaggedForReview && !canSeeFlagged ? <p className="mt-3 rounded-lg bg-margin/10 p-3 text-sm text-margin">This answer is temporarily hidden while the moderation team reviews a report.</p> : <MarkdownContent className="mt-3 max-w-prose font-serif text-[17px] leading-[1.75]">{content}</MarkdownContent>}
                             {decision?.reason && (
                                 <p className="mt-3 rounded-lg bg-paper p-3 text-sm text-graphite">Moderator note: {decision.reason}</p>
                             )}
                             {answer.status === 'VERIFIED' && <AnswerFeedback answerId={answer._id.toString()} />}
-                            {answer.revisions?.length > 0 && <details className="mt-3 text-xs text-graphite"><summary className="cursor-pointer font-semibold">Revision history ({answer.revisions.length})</summary><ol className="mt-2 space-y-2">{answer.revisions.map((revision, index) => <li key={`${answer._id}-${index}`}><p>{revision.editedBy?.name || 'Helper'} edited on {formatDateTime(revision.createdAt)}</p><p className="mt-1 whitespace-pre-wrap rounded bg-paper p-2">{revision.content}</p></li>)}</ol></details>}
+                                {answer.revisions?.length > 0 && <details className="mt-3 text-xs text-graphite"><summary className="cursor-pointer font-semibold">Revision history ({answer.revisions.length})</summary><ol className="mt-2 space-y-2">{answer.revisions.map((revision, index) => <li key={`${answer._id}-${index}`}><p>{revision.editedBy?.name || 'Helper'} edited on {formatDateTime(revision.editedAt || revision.createdAt)}</p><p className="mt-1 whitespace-pre-wrap rounded bg-paper p-2">{revision.text || revision.content}</p></li>)}</ol></details>}
                             <div className="mt-4 flex flex-wrap items-center gap-3">
                                 {canAccept && <AcceptButton answerId={answer._id.toString()} />}
-                                <ReportButton targetType="answer" targetId={answer._id.toString()} />
+                                <ReportButton targetType="answer" targetId={answer._id.toString()} requiresDetails={answer.status === 'VERIFIED'} />
                             </div>
                         </article>
                     );

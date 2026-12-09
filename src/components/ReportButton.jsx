@@ -5,6 +5,7 @@ import { useState } from 'react';
 
 const REASONS = [
     ['INCORRECT', 'Incorrect or misleading content'],
+    ['OUTDATED', 'Outdated explanation'],
     ['HARASSMENT', 'Harassment or abuse'],
     ['SPAM', 'Spam or unrelated content'],
     ['PRIVACY', 'Privacy concern'],
@@ -12,15 +13,20 @@ const REASONS = [
     ['OTHER', 'Other'],
 ];
 
-export default function ReportButton({ targetType, targetId }) {
+export default function ReportButton({ targetType, targetId, requiresDetails = false }) {
     const [open, setOpen] = useState(false);
-    const [reasonCategory, setReasonCategory] = useState(REASONS[0][0]);
+    const reasonOptions = requiresDetails ? REASONS.filter(([value]) => ['INCORRECT', 'OUTDATED'].includes(value)) : REASONS;
+    const [reasonCategory, setReasonCategory] = useState('INCORRECT');
     const [details, setDetails] = useState('');
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState('');
 
     async function submit(event) {
         event.preventDefault();
+        if (requiresDetails && details.trim().length < 3) {
+            setMessage('Add a short reason so faculty can review this verified answer.');
+            return;
+        }
         setBusy(true);
         setMessage('');
         try {
@@ -50,12 +56,12 @@ export default function ReportButton({ targetType, targetId }) {
                 <label className="block space-y-1.5 text-sm font-semibold">
                     Reason
                     <select className="field" value={reasonCategory} onChange={(event) => setReasonCategory(event.target.value)}>
-                        {REASONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                        {reasonOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                     </select>
                 </label>
                 <label className="block space-y-1.5 text-sm font-semibold">
-                    Context <span className="font-normal text-graphite">(optional)</span>
-                    <textarea className="field min-h-20 resize-y" maxLength={2000} value={details} onChange={(event) => setDetails(event.target.value)} />
+                    Context <span className="font-normal text-graphite">{requiresDetails ? '(required)' : '(optional)'}</span>
+                    <textarea className="field min-h-20 resize-y" maxLength={2000} minLength={requiresDetails ? 3 : undefined} required={requiresDetails} value={details} onChange={(event) => setDetails(event.target.value)} />
                 </label>
                 <button type="submit" className="btn-primary" disabled={busy}>{busy ? 'Sending…' : 'Send report'}</button>
             </form>}

@@ -3,10 +3,10 @@ import mongoose from 'mongoose';
 import connectDB from '@/lib/db';
 import KnowledgeBookmark from '@/models/KnowledgeBookmark';
 import { parsePagination } from '@/lib/moderation';
-import { requireRole } from '@/lib/session';
+import { requirePermission } from '@/lib/session';
 
 async function handleGET(req) {
-    const { session, error, status } = await requireRole();
+    const { session, error, status } = await requirePermission('canUseStudentFeatures');
     if (error) return Response.json({ msg: error }, { status });
     await connectDB();
     const { page, limit, skip } = parsePagination(new URL(req.url).searchParams);
@@ -14,7 +14,7 @@ async function handleGET(req) {
     const [result] = await KnowledgeBookmark.aggregate([
         { $match: { user } },
         { $lookup: { from: 'knowledgeentries', localField: 'entry', foreignField: '_id', pipeline: [
-            { $match: { $or: [{ status: 'ACTIVE' }, { status: { $exists: false } }] } },
+            { $match: { published: { $ne: false }, $or: [{ status: 'ACTIVE' }, { status: { $exists: false } }] } },
             { $lookup: { from: 'answers', let: { answerId: '$answer' }, pipeline: [
                 { $match: { $expr: { $and: [{ $eq: ['$_id', '$$answerId'] }, { $eq: ['$status', 'VERIFIED'] }, { $ne: ['$flaggedForReview', true] }] } } },
                 { $project: { _id: 1, helper: 1 } },

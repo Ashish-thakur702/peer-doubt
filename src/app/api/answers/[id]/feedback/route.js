@@ -6,17 +6,18 @@ import Doubt from '@/models/Doubt';
 import KnowledgeEntry from '@/models/KnowledgeEntry';
 import User from '@/models/User';
 import { notifyUsers } from '@/lib/notifications';
-import { requireRole } from '@/lib/session';
+import { requirePermission } from '@/lib/session';
 import { validObjectId } from '@/lib/moderation';
+import { awardHelpfulVote, gamificationSafe } from '@/lib/gamification/service';
 
 async function handleGET(_req, { params }) {
-    const { session, error, status } = await requireRole();
+    const { session, error, status } = await requirePermission('canUseStudentFeatures');
     if (error) return Response.json({ msg: error }, { status });
     const { id } = await params;
     if (!validObjectId(id)) return Response.json({ msg: 'Answer not found' }, { status: 404 });
     await connectDB();
     const answer = await Answer.findOne({ _id: id, status: 'VERIFIED', flaggedForReview: { $ne: true } }).select('helper doubt').lean();
-    const doubt = answer && await Doubt.exists({ _id: answer.doubt, flaggedForReview: { $ne: true }, status: { $nin: ['DUPLICATE', 'REJECTED'] } });
+    const doubt = answer && await Doubt.findOne({ _id: answer.doubt, flaggedForReview: { $ne: true }, status: { $nin: ['DUPLICATE', 'REJECTED'] } }).select('course').lean();
     if (!answer || !doubt) return Response.json({ msg: 'Answer not found' }, { status: 404 });
     const [helpful, unhelpful, own] = await Promise.all([
         AnswerFeedback.countDocuments({ answer: id, helpful: true }),
@@ -27,7 +28,7 @@ async function handleGET(_req, { params }) {
 }
 
 async function handlePUT(req, { params }) {
-    const { session, error, status } = await requireRole();
+    const { session, error, status } = await requirePermission('canUseStudentFeatures');
     if (error) return Response.json({ msg: error }, { status });
     const { id } = await params;
     if (!validObjectId(id)) return Response.json({ msg: 'Answer not found' }, { status: 404 });
@@ -67,10 +68,11 @@ async function handlePUT(req, { params }) {
     if (saved) {
         const delta = oldVote === undefined ? (body.helpful ? 1 : 0) : Number(body.helpful) - Number(oldVote);
         if (delta) await KnowledgeEntry.updateOne(
-            { answer: id, status: 'ACTIVE' },
+            { answer: id, status: 'ACTIVE', published: { $ne: false } },
             [{ $set: { helpfulCount: { $max: [0, { $add: [{ $ifNull: ['$helpfulCount', 0] }, delta] }] } } }]
         );
         if (oldVote === undefined || oldVote !== body.helpful) {
+            await gamificationSafe(() => awardHelpfulVote(id, session.user.id, answer.helper, doubt.course, body.helpful), 'helpful-vote');
             const helper = await User.findById(answer.helper).select('_id').lean();
             await notifyUsers([helper?._id], {
                 type: 'ANSWER_FEEDBACK', doubt: answer.doubt, answer: id,

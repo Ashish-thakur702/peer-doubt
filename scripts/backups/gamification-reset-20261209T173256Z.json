@@ -1,0 +1,62 @@
+{
+  "backupCreatedAt": {
+    "$date": {
+      "$numberLong": "1796837576628"
+    }
+  },
+  "marker": "gamification-demo",
+  "targetUsers": [
+    {
+      "_id": {
+        "$oid": "6af7706158fe08a8dc7e374f"
+      },
+      "email": "ashishpersonalteam@gmail.com"
+    },
+    {
+      "_id": {
+        "$oid": "6b03f68c59295ac6221ffae5"
+      },
+      "email": "pranavx33@gmail.com"
+    }
+  ],
+  "collections": {
+    "GamificationProfile": [
+      {
+        "_id": {
+          "$oid": "6b19846aff77da1432ceed2f"
+        },
+        "user": {
+          "$oid": "6af7706158fe08a8dc7e374f"
+        },
+        "__v": {
+          "$numberInt": "0"
+        },
+        "badges": [],
+        "createdAt": {
+          "$date": {
+            "$numberLong": "1796834411155"
+          }
+        },
+        "freezeUsed": false,
+        "freezeWeek": "",
+        "lastActiveDate": "",
+        "leaderboardVisible": true,
+        "streakBest": {
+          "$numberInt": "0"
+        },
+        "streakCurrent": {
+          "$numberInt": "0"
+        },
+        "studyGoals": [],
+        "updatedAt": {
+          "$date": {
+            "$numberLong": "1796836654660"
+          }
+        }
+      }
+    ],
+    "PointsLedger": [],
+    "ChallengeProgress": [],
+    "HallOfFame": []
+  }
+}

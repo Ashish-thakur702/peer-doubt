@@ -71,7 +71,7 @@ async function verify() {
     await Answer.findOneAndUpdate({ _id: answer._id, status: 'VERIFIED' }, { $set: { status: 'REVISION_REQUESTED' }, $push: { revisions: { content: answer.content, editedBy: helper } } });
     await Answer.findOneAndUpdate({ _id: answer._id, status: 'REVISION_REQUESTED' }, { $set: { content: `Revised ${TEST_ID}`, status: 'PENDING' } });
     assert.equal((await Answer.findById(answer._id).lean()).revisions.length, 1);
-    console.log(JSON.stringify({ database, checks: ['knowledge upsert uniqueness', 'rating aggregation', 'unique helpful votes', 'personal bookmarks', 'notification read state', 'duplicate report prevention', 'moderation audit', 'answer revision persistence'], cleanup: 'temporary records removed in finally' }, null, 2));
+    console.info(JSON.stringify({ database, checks: ['knowledge upsert uniqueness', 'rating aggregation', 'unique helpful votes', 'personal bookmarks', 'notification read state', 'duplicate report prevention', 'moderation audit', 'answer revision persistence'], cleanup: 'temporary records removed in finally' }, null, 2));
 }
 
 try {

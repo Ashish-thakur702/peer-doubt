@@ -2,8 +2,9 @@ import { withApiErrors } from '@/lib/api-errors';
 import { z } from 'zod';
 import connectDB from '@/lib/db';
 import User from '@/models/User';
-import { requireRole } from '@/lib/session';
+import { requirePermission } from '@/lib/session';
 import { COURSES } from '@/lib/courses';
+import { hasPermission, ROLES } from '@/lib/auth/roles.mjs';
 
 const schema = z.object({
     courses: z.array(z.string()),
@@ -12,9 +13,9 @@ const schema = z.object({
 });
 
 async function getHelperProfileSession() {
-    const result = await requireRole();
+    const result = await requirePermission('canUseStudentFeatures');
     if (result.error) return result;
-    if (!result.session.user.roles?.some((role) => ['student', 'helper'].includes(role))) {
+    if (!hasPermission(result.session.user, 'canManageHelperProfile') && !hasPermission(result.session.user, 'canOptIntoHelper')) {
         return { error: 'Only students can manage a helper profile', status: 403 };
     }
     return result;
@@ -73,11 +74,11 @@ async function handlePATCH(req) {
             'helperProfile.isWilling': isWilling,
             'helperProfile.isHelper': isWilling,
             'helperProfile.availability': isWilling,
-            role: isWilling ? 'helper' : 'student',
+            role: isWilling ? ROLES.HELPER : ROLES.STUDENT,
         },
     };
-    if (isWilling) update.$addToSet = { roles: { $each: ['student', 'helper'] } };
-    else update.$pull = { roles: 'helper' };
+    if (isWilling) update.$addToSet = { roles: { $each: [ROLES.STUDENT, ROLES.HELPER] } };
+    else update.$pull = { roles: ROLES.HELPER };
 
     const user = await User.findByIdAndUpdate(session.user.id, update, { new: true })
         .select('role roles helperProfile isHelper availability')

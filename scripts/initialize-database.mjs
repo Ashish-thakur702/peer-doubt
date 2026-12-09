@@ -104,7 +104,7 @@ async function main() {
         throw new Error(`Initialization verification failed for: ${missingCollections.join(', ')}.`);
     }
 
-    console.log(JSON.stringify({
+    console.info(JSON.stringify({
         clusterHost: atlasHost,
         database: connection.db.databaseName,
         connection: 'Mongoose connected',

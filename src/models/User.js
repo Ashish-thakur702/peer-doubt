@@ -20,6 +20,8 @@ const userSchema = new mongoose.Schema(
         semester: { type: Number, min: 1, max: 12 },
         section: { type: String, trim: true, maxlength: 20, default: '' },
         rollNumber: { type: String, trim: true, maxlength: 40, default: '' },
+        registrationNumber: { type: String, trim: true, maxlength: 40, default: '' },
+        programme: { type: String, trim: true, maxlength: 120, default: '' },
         joinedAt: { type: Date, default: Date.now },
         isDemoData: { type: Boolean, default: false, index: true },
         demoKey: { type: String, trim: true, unique: true, sparse: true },

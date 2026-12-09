@@ -22,5 +22,6 @@ const moderationLogSchema = new mongoose.Schema(
 moderationLogSchema.index({ createdAt: -1 });
 moderationLogSchema.index({ moderator: 1, createdAt: -1 });
 moderationLogSchema.index({ action: 1, createdAt: -1 });
+moderationLogSchema.index({ entityType: 1, action: 1, moderator: 1, createdAt: -1 });
 
 export default mongoose.models.ModerationLog || mongoose.model('ModerationLog', moderationLogSchema);

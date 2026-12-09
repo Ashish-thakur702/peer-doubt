@@ -4,11 +4,14 @@ import connectDB from '@/lib/db';
 import Answer from '@/models/Answer';
 import Doubt from '@/models/Doubt';
 import KnowledgeEntry from '@/models/KnowledgeEntry';
-import User from '@/models/User';
+import CourseFollow from '@/models/CourseFollow';
 import { recordModerationAction, validObjectId } from '@/lib/moderation';
 import { requirePermission } from '@/lib/session';
 import { notifyUsers } from '@/lib/notifications';
+import { writeAuditLog } from '@/lib/audit-log';
 import { getModerationAnswerFilter } from '@/lib/auth/scope.mjs';
+import { hasPermission } from '@/lib/auth/roles.mjs';
+import { awardVerifiedAnswer, gamificationSafe, reverseVerifiedAward } from '@/lib/gamification/service';
 
 const REJECTION_CATEGORIES = {
     INCORRECT: 'Incorrect',
@@ -37,7 +40,8 @@ class ModerationRequestError extends Error {
 }
 
 export async function moderateAnswer(req, params, action) {
-    const { session, user, error, status } = await requirePermission('canVerifyAnswer');
+    const requiredPermission = action === 'REJECTED' ? 'canRejectAnswer' : 'canVerifyAnswer';
+    const { session, user, error, status } = await requirePermission(requiredPermission);
     if (error) return Response.json({ msg: error }, { status });
 
     const { id } = await params;
@@ -76,9 +80,11 @@ export async function moderateAnswer(req, params, action) {
                 throw new ModerationRequestError('You cannot moderate your own answer', 403);
             if (answer.reviewAssignedTo && answer.reviewAssignedTo.toString() !== session.user.id)
                 throw new ModerationRequestError('This review is assigned to another moderator', 409);
-            const allowedStatuses = user.roles.includes('admin')
+            const allowedStatuses = hasPermission(user, 'canManageUsers')
                 ? ['PENDING', 'SUBMITTED', 'PENDING_REVIEW', 'ACCEPTED', 'FACULTY_PENDING', targetStatus]
-                : ['FACULTY_PENDING', targetStatus];
+                : hasPermission(user, 'canVerifyAnswer')
+                    ? ['FACULTY_PENDING', targetStatus]
+                    : ['PENDING', 'SUBMITTED', 'PENDING_REVIEW', 'ACCEPTED', targetStatus];
             if (!allowedStatuses.includes(answer.status))
                 throw new ModerationRequestError('This answer must be forwarded by a course representative before faculty review', 409);
             if (action === 'VERIFIED' && ['DUPLICATE', 'REJECTED'].includes(answer.doubt.status))
@@ -91,16 +97,14 @@ export async function moderateAnswer(req, params, action) {
             const transitioned = answer.status !== targetStatus;
             const actionAt = new Date();
             if (transitioned) {
-                const awardReputation = action === 'VERIFIED'
-                    && !(answer.isDemoData && answer.demoReputationAwarded);
                 const updated = await Answer.findOneAndUpdate(
                     { _id: id, doubt: answer.doubt._id, status: answer.status, $or: [{ reviewAssignedTo: null }, { reviewAssignedTo: session.user.id }] },
                     {
                         $set: {
                             status: targetStatus,
+                                ...(action === 'VERIFIED' ? { verifiedBy: session.user.id, verifiedAt: actionAt } : {}),
+                            ...(action === 'NEEDS_IMPROVEMENT' ? { returnToQueue: 'FACULTY' } : {}),
                             ...(action === 'VERIFIED' ? {
-                                verifiedBy: session.user.id,
-                                verifiedAt: actionAt,
                                 ...(answer.isDemoData ? { demoReputationAwarded: true } : {}),
                             } : {}),
                         },
@@ -120,8 +124,6 @@ export async function moderateAnswer(req, params, action) {
                 );
                 if (!updated)
                     throw new ModerationRequestError('Answer changed during review. Refresh and try again.', 409);
-                if (awardReputation)
-                    await User.updateOne({ _id: answer.helper?._id || answer.helper }, { $inc: { 'helperProfile.reputation': 10 } }, { session: transaction });
             }
 
             if (action === 'VERIFIED') {
@@ -134,21 +136,29 @@ export async function moderateAnswer(req, params, action) {
                     if (doubtUpdate.matchedCount !== 1)
                         throw new ModerationRequestError('The doubt changed during review. Refresh and try again.', 409);
                 }
-                const priorVerification = answer.moderationHistory?.find((item) => item.action === 'VERIFIED');
+                const priorVerification = answer.moderationHistory?.findLast((item) => item.action === 'VERIFIED');
+                const publishedAt = transitioned ? actionAt : (answer.verifiedAt || priorVerification?.createdAt || actionAt);
                 await KnowledgeEntry.findOneAndUpdate(
                     { answer: answer._id },
                     {
-                        $setOnInsert: {
-                            answer: answer._id,
-                            doubt: answer.doubt._id,
-                            verifiedBy: priorVerification?.moderator || session.user.id,
-                            verifiedAt: priorVerification?.createdAt || actionAt,
+                        $set: {
+                            verifiedBy: transitioned ? session.user.id : (priorVerification?.moderator || session.user.id),
+                            verifiedAt: publishedAt,
                             title: answer.doubt.title,
                             course: answer.doubt.course,
                             topic: answer.doubt.topic,
+                            unitNumber: answer.doubt.unitNumber,
                             question: answer.doubt.description,
                             answerContent: answer.content || answer.body || '',
                             tags: answer.doubt.tags || [],
+                            status: 'ACTIVE',
+                            archivedBy: null,
+                            archivedAt: null,
+                            archiveReason: '',
+                        },
+                        $setOnInsert: {
+                            answer: answer._id,
+                            doubt: answer.doubt._id,
                             ...(answer.isDemoData ? {
                                 isDemoData: true,
                                 demoKey: `${answer.demoKey}:knowledge`,
@@ -180,6 +190,18 @@ export async function moderateAnswer(req, params, action) {
                 demoKey: answer.isDemoData ? `${answer.demoKey}:moderation:${action.toLowerCase()}` : undefined,
                 session: transaction,
             });
+            await writeAuditLog({
+                actorId: session.user.id,
+                actorRole: user.roles,
+                action,
+                entityType: 'answer',
+                entityId: answer._id,
+                details: reason,
+                idempotencyKey: `answer:${id}:${action.toLowerCase()}:${actionAt.getTime()}`,
+                isDemoData: Boolean(answer.isDemoData),
+                demoKey: answer.isDemoData ? `${answer.demoKey}:audit:${action.toLowerCase()}:${actionAt.getTime()}` : undefined,
+                session: transaction,
+            });
             result = {
                 ok: true,
                 status: targetStatus,
@@ -187,9 +209,19 @@ export async function moderateAnswer(req, params, action) {
                 helperId: answer.helper?._id || answer.helper,
                 studentId: answer.doubt.author,
                 doubtId: answer.doubt._id,
+                courseCode: answer.doubt.course,
+                bountyPoints: answer.doubt.bountyPoints || 0,
+                newlyVerified: action === 'VERIFIED' && transitioned,
                 demoKey: answer.isDemoData ? `${answer.demoKey}:notification:${action.toLowerCase()}` : undefined,
             };
         });
+
+        if (action === 'VERIFIED' && result.newlyVerified) {
+            await gamificationSafe(
+                () => awardVerifiedAnswer({ answerId: id, helperId: result.helperId, courseId: result.courseCode, bountyPoints: result.bountyPoints }),
+                'verified-answer-award'
+            );
+        }
 
         try {
             const type = action === 'VERIFIED'
@@ -209,9 +241,21 @@ export async function moderateAnswer(req, params, action) {
                 dedupeKey: `answer:${id}:${action.toLowerCase()}`,
                 ...(result.demoKey ? { isDemoData: true, demoKey: result.demoKey } : {}),
             });
+            if (action === 'VERIFIED' && result.newlyVerified) {
+                const followers = await CourseFollow.find({ courseCode: result.courseCode }).select('user').lean();
+                await notifyUsers(followers.map((follow) => follow.user), {
+                    type: 'FOLLOWED_COURSE_ANSWER',
+                    doubt: result.doubtId,
+                    answer: id,
+                    message: `A new verified ${result.courseCode} answer is available in the course library.`,
+                    href: `/courses/${encodeURIComponent(result.courseCode)}`,
+                    dedupeKey: `answer:${id}:course-follow`,
+                    ...(result.demoKey ? { isDemoData: true, demoKey: `${result.demoKey}:course-follow` } : {}),
+                });
+            }
         } catch (notifyError) { console.error('ANSWER_MODERATION_NOTIFICATION_FAILED', { name: notifyError?.name || 'Error' }); }
 
-        const { helperId: _helperId, studentId: _studentId, doubtId: _doubtId, demoKey: _demoKey, ...response } = result;
+        const { helperId: _helperId, studentId: _studentId, doubtId: _doubtId, courseCode: _courseCode, bountyPoints: _bountyPoints, newlyVerified: _newlyVerified, demoKey: _demoKey, ...response } = result;
         return Response.json(response);
     } catch (err) {
         if (err instanceof ModerationRequestError)

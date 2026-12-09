@@ -8,6 +8,7 @@ import { recordModerationAction, validObjectId } from '@/lib/moderation';
 import { notifyUsers } from '@/lib/notifications';
 import { requirePermission } from '@/lib/session';
 import { getModerationReportFilter } from '@/lib/auth/scope.mjs';
+import { writeAuditLog } from '@/lib/audit-log';
 
 const schema = z.object({ decision: z.enum(['RESOLVE', 'DISMISS', 'FLAG']), note: z.string().trim().max(1000).optional().default('') });
 
@@ -49,6 +50,15 @@ async function handlePATCH(req, { params }) {
             reason: parsed.data.note, relatedEntity: report.target, relatedEntityType: report.targetType,
             idempotencyKey: `report:${report._id}:flagged`,
         });
+        await writeAuditLog({
+            actorId: session.user.id,
+            actorRole: user.roles,
+            action: 'REPORT_FLAGGED_FOR_REVIEW',
+            entityType: 'report',
+            entityId: report._id,
+            details: parsed.data.note,
+            idempotencyKey: `report:${report._id}:flagged`,
+        });
         return Response.json({ ok: true, status: currentReport?.status || 'OPEN', flagged: currentReport?.status === 'OPEN' });
     }
 
@@ -71,6 +81,15 @@ async function handlePATCH(req, { params }) {
     await recordModerationAction({
         entityType: 'report', entityId: updated._id, action: nextStatus, moderator: session.user.id,
         reason: parsed.data.note, relatedEntity: updated.target, relatedEntityType: updated.targetType,
+        idempotencyKey: `report:${updated._id}:${nextStatus.toLowerCase()}`,
+    });
+    await writeAuditLog({
+        actorId: session.user.id,
+        actorRole: user.roles,
+        action: nextStatus,
+        entityType: 'report',
+        entityId: updated._id,
+        details: parsed.data.note,
         idempotencyKey: `report:${updated._id}:${nextStatus.toLowerCase()}`,
     });
     try {

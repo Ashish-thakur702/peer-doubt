@@ -6,7 +6,7 @@ import { requirePermission } from '@/lib/session';
 import { getModerationDoubtFilter } from '@/lib/auth/scope.mjs';
 
 async function handleGET(req) {
-    const { user, error, status } = await requirePermission('canMarkDuplicate');
+    const { user, error, status } = await requirePermission('canMergeDuplicates');
     if (error) return Response.json({ msg: error }, { status });
     await connectDB();
 

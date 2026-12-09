@@ -52,7 +52,7 @@ async function seed() {
         });
         results.push({ role: testUser.role, email: testUser.email, created: true });
     }
-    console.log(JSON.stringify({ database, users: results }, null, 2));
+    console.info(JSON.stringify({ database, users: results }, null, 2));
 }
 
 seed()

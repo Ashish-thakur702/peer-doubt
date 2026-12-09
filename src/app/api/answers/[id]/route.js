@@ -5,13 +5,13 @@ import Answer from '@/models/Answer';
 import Doubt from '@/models/Doubt';
 import User from '@/models/User';
 import { notifyUsers } from '@/lib/notifications';
-import { requireRole } from '@/lib/session';
+import { requirePermission } from '@/lib/session';
 import { validObjectId } from '@/lib/moderation';
 
 const schema = z.object({ content: z.string().trim().min(10).max(10000) });
 
 async function handlePATCH(req, { params }) {
-    const { session, error, status } = await requireRole('helper');
+    const { session, error, status } = await requirePermission('canAnswerDoubts');
     if (error) return Response.json({ msg: error }, { status });
     const { id } = await params;
     if (!validObjectId(id)) return Response.json({ msg: 'Answer not found' }, { status: 404 });
@@ -23,9 +23,14 @@ async function handlePATCH(req, { params }) {
     await connectDB();
     const answer = await Answer.findOne({ _id: id, helper: session.user.id, status: 'REVISION_REQUESTED' }).lean();
     if (!answer) return Response.json({ msg: 'This answer is not awaiting a revision from you' }, { status: 409 });
+    const returnStatus = answer.returnToQueue === 'FACULTY' ? 'FACULTY_PENDING' : 'PENDING';
     const updated = await Answer.findOneAndUpdate(
         { _id: id, helper: session.user.id, status: 'REVISION_REQUESTED' },
-        { $set: { content: parsed.data.content, status: 'PENDING' }, $push: { revisions: { content: answer.content || answer.body || '', editedBy: session.user.id } } },
+        {
+            $set: { content: parsed.data.content, status: returnStatus, ...(returnStatus === 'FACULTY_PENDING' ? { forwardedAt: new Date() } : {}) },
+            $unset: { reviewAssignedTo: 1, reviewAssignedAt: 1 },
+            $push: { revisions: { content: answer.content || answer.body || '', text: answer.content || answer.body || '', editedBy: session.user.id, editedAt: new Date() } },
+        },
         { new: true }
     );
     if (!updated) return Response.json({ msg: 'Answer changed during editing. Refresh and try again.' }, { status: 409 });
@@ -43,7 +48,7 @@ async function handlePATCH(req, { params }) {
             href: `/doubts/${answer.doubt}#answer-${id}`, dedupeKey: `answer:${id}:revision-owner:${updated.updatedAt.getTime()}`,
         });
     } catch (notifyError) { console.error('ANSWER_REVISION_NOTIFICATION_FAILED', { name: notifyError?.name || 'Error' }); }
-    return Response.json({ ok: true, status: 'PENDING' });
+    return Response.json({ ok: true, status: returnStatus });
 }
 
 export const PATCH = withApiErrors(handlePATCH, { route: '/api/answers/[id]', method: 'PATCH' });

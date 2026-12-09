@@ -51,7 +51,7 @@ async function main() {
                 databases.push({ database: name, accessible: false, error: error.codeName || error.code || error.name });
             }
         }
-        console.log(JSON.stringify({
+        console.info(JSON.stringify({
             clusterHosts: getAtlasHosts(uri),
             configuredDatabase,
             visibleDatabaseNames,
