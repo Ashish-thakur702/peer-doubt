@@ -4,6 +4,7 @@ import connectDB from '@/lib/db';
 import User from '@/models/User';
 import Doubt from '@/models/Doubt';
 import { requirePermission } from '@/lib/session';
+import { getHelperCourses, isHelperAvailable } from '@/lib/helper-profile';
 
 async function handlePOST(_req, { params }) {
     const { session, error, status } = await requirePermission('canAnswerDoubts');
@@ -14,9 +15,8 @@ async function handlePOST(_req, { params }) {
 
     await connectDB();
     const me = await User.findById(session.user.id).select('courses availability isHelper helperProfile').lean();
-    const courses = me?.courses?.length ? me.courses : me?.helperProfile?.courses || [];
-    const available = me?.availability || me?.helperProfile?.availability || me?.helperProfile?.isWilling;
-    if (!(me?.isHelper || me?.helperProfile?.isHelper || me?.helperProfile?.isWilling) || !available || courses.length === 0)
+    const courses = getHelperCourses(me);
+    if (!isHelperAvailable(me))
         return Response.json({ msg: 'Turn on helper availability first' }, { status: 403 });
 
     const doubt = await Doubt.findOneAndUpdate(

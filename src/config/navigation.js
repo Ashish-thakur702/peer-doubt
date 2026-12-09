@@ -11,13 +11,16 @@ const studentLearn = [
     { href: '/certificate', label: 'Contribution certificate' },
 ];
 
+const studentWithHelperOnboarding = [...studentLearn, { href: '/helper/profile', label: 'Become a helper' }];
+const helperLearn = [...studentLearn, { href: '/helper/profile', label: 'Helper profile' }];
+
 const navigation = {
     roles: {
         student: [
-            { heading: 'Learn', items: studentLearn },
+            { heading: 'Learn', items: studentWithHelperOnboarding },
         ],
         helper: [
-            { heading: 'Learn', items: studentLearn },
+            { heading: 'Learn', items: helperLearn },
             { heading: 'Review', items: [{ href: '/helper', label: 'Help classmates' }] },
         ],
         cr: [
@@ -58,7 +61,7 @@ const navigation = {
         { path: '/moderation/reports', roles: ['faculty', 'admin'] },
         { path: '/moderation/answers', roles: ['cr', 'faculty'] },
         { path: '/moderation', roles: ['cr', 'faculty', 'admin'] },
-        { path: '/helper/profile', roles: ['student'] },
+        { path: '/helper/profile', roles: ['student', 'helper'] },
         { path: '/helper', roles: ['helper'] },
         { path: '/doubts', roles: ['student', 'helper', 'cr'] },
         { path: '/courses', roles: ['student', 'helper', 'cr', 'admin'] },

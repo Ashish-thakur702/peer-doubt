@@ -20,9 +20,10 @@ const updateSchema = z.object({
     role: z.enum(PROVISIONABLE_ROLES).optional(),
     assignedCourses: z.array(z.enum(Object.keys(COURSES))).max(Object.keys(COURSES).length).optional(),
     department: z.string().trim().max(120).optional(),
+    helperEnabled: z.boolean().optional(),
     isSuspended: z.boolean().optional(),
     note: z.string().trim().min(3).max(1000),
-}).refine((value) => value.role !== undefined || value.assignedCourses !== undefined || value.department !== undefined || value.isSuspended !== undefined, { message: 'Choose an account change' });
+}).refine((value) => value.role !== undefined || value.assignedCourses !== undefined || value.department !== undefined || value.helperEnabled !== undefined || value.isSuspended !== undefined, { message: 'Choose an account change' });
 
 function accountRoles(role, helperEnabled) {
     if (!helperEnabled) return [role];
@@ -65,6 +66,7 @@ async function handleGET(req) {
         role: user.role || (user.roles || []).find((item) => item !== 'helper') || 'student',
         status: user.status || (user.isSuspended ? 'suspended' : 'active'),
         isHelper: Boolean(user.isHelper || user.helperProfile?.isHelper || user.helperProfile?.isWilling),
+        helperEnabled: Boolean(user.isHelper || user.availability || user.helperProfile?.isHelper || user.helperProfile?.isWilling || user.helperProfile?.availability),
         courses: user.courses?.length ? user.courses : user.helperProfile?.courses || [],
         availability: Boolean(user.availability || user.helperProfile?.availability || user.helperProfile?.isWilling),
         activity: {
@@ -115,7 +117,8 @@ async function handlePATCH(req) {
             if (nextRole === ROLES.FACULTY && (!department.trim() || assignedCourses.length === 0))
                 throw Object.assign(new Error('Faculty access needs a department and at least one course'), { status: 400 });
 
-            const helperEnabled = Boolean(target.isHelper || target.helperProfile?.isHelper || target.helperProfile?.isWilling || target.availability || target.helperProfile?.availability);
+            const wasHelperEnabled = Boolean(target.isHelper || target.helperProfile?.isHelper || target.helperProfile?.isWilling || target.availability || target.helperProfile?.availability);
+            const helperEnabled = parsed.data.helperEnabled ?? wasHelperEnabled;
             const nextRoles = accountRoles(nextRole, helperEnabled);
             const nextSuspended = parsed.data.isSuspended ?? target.isSuspended ?? target.status === 'suspended';
             const isTargetAdmin = hasRole(target, ROLES.ADMIN);
@@ -138,6 +141,13 @@ async function handlePATCH(req) {
                 isSuspended: nextSuspended,
                 status: nextSuspended ? 'suspended' : 'active',
             };
+            if (parsed.data.helperEnabled !== undefined) {
+                update.isHelper = helperEnabled;
+                update.availability = helperEnabled;
+                update['helperProfile.isWilling'] = helperEnabled;
+                update['helperProfile.isHelper'] = helperEnabled;
+                update['helperProfile.availability'] = helperEnabled;
+            }
             if (parsed.data.role !== undefined || parsed.data.assignedCourses !== undefined) {
                 update.assignedCourses = [ROLES.CR, ROLES.FACULTY].includes(nextRole) ? assignedCourses : [];
             }
@@ -154,6 +164,8 @@ async function handlePATCH(req) {
             const wasSuspended = Boolean(target.isSuspended || target.status === 'suspended');
             if (nextSuspended !== wasSuspended)
                 actions.push({ action: nextSuspended ? 'USER_SUSPENDED' : 'USER_REACTIVATED', reason: parsed.data.note });
+            if (parsed.data.helperEnabled !== undefined && helperEnabled !== wasHelperEnabled)
+                actions.push({ action: helperEnabled ? 'HELPER_ACCESS_ENABLED' : 'HELPER_ACCESS_DISABLED', reason: parsed.data.note });
             if (actions.length) await ModerationLog.create(actions.map(({ action, reason }) => ({
                 entityType: 'user', entityId: userId, action, moderator: session.user.id,
                 reason, relatedEntity: userId, relatedEntityType: 'user',
