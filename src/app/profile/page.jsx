@@ -1,6 +1,8 @@
 import { redirect } from 'next/navigation';
 import { requireAuth } from '@/lib/session';
 import { roleLabel, getPrimaryRole } from '@/lib/auth/roles.mjs';
+import GamificationSummary from '@/components/GamificationSummary';
+import StudyGoalsCard from '@/components/StudyGoalsCard';
 
 export const metadata = { title: 'My profile' };
 
@@ -40,6 +42,8 @@ export default async function ProfilePage() {
                     ))}
                 </dl>
             </section>
+            <div className="mt-6"><GamificationSummary /></div>
+            <StudyGoalsCard />
         </div>
     );
 }

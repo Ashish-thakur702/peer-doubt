@@ -31,7 +31,7 @@ export async function updateAdminKnowledgePublication({ id, published, reason, a
         { _id: id, published: { $ne: published } },
         { $set: { published } },
         { new: true },
-    ).select('_id title course topic unitNumber published isDemoData demoKey').lean();
+    ).select('_id answer title course topic unitNumber published isDemoData demoKey').lean();
     if (!entry) return null;
 
     const action = entry.published ? 'KNOWLEDGE_RESTORED' : 'KNOWLEDGE_UNPUBLISHED';

@@ -50,7 +50,7 @@ export default function AnswerQueue({ initialStatus = 'PENDING', initialPage = '
 
     useEffect(() => {
         if (statusFilter !== 'PENDING') return undefined;
-        const interval = setInterval(load, 30000);
+        const interval = setInterval(load, 40000);
         return () => clearInterval(interval);
     }, [load, statusFilter]);
 
@@ -108,8 +108,8 @@ export default function AnswerQueue({ initialStatus = 'PENDING', initialPage = '
                     body: action === 'reconsider'
                         ? JSON.stringify({ note: reason })
                         : JSON.stringify(action === 'reject'
-                        ? { category, rating: ratings[answer._id], feedback: reason }
-                        : { rating: ratings[answer._id], feedback: reason }),
+                            ? { category, rating: ratings[answer._id], feedback: reason }
+                            : { rating: ratings[answer._id], feedback: reason }),
                 });
             }
             const json = await res.json();
@@ -199,20 +199,20 @@ export default function AnswerQueue({ initialStatus = 'PENDING', initialPage = '
             {!loading && items.map((answer) => (
                 <article key={answer._id} id={`answer-${answer._id}`} tabIndex={answer._id === initialFocusId ? -1 : undefined} className="card overflow-hidden">
                     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rule bg-paper/70 px-4 py-3 sm:px-5">
-                            <div className="flex flex-wrap items-center gap-2">
-                                <StatusBadge status={answer.status} />
-                                {answer.status === 'VERIFIED' && (
-                                    <span className="inline-flex items-center gap-1 rounded-full bg-verified/10 px-2.5 py-0.5 text-xs font-semibold text-verified motion-safe:animate-pulse">
-                                        ✓ Verified by {answer.verifiedBy?.name || 'Faculty'}
-                                    </span>
-                                )}
-                                <span className="text-xs text-graphite">Submitted {formatDateTime(answer.submittedAt || answer.createdAt)}</span>
-                                {answer.status === 'FACULTY_PENDING' && answer.forwardedAt && <span className="text-xs text-graphite">Forwarded {formatDateTime(answer.forwardedAt)}</span>}
-                                {['PENDING', 'SUBMITTED', 'PENDING_REVIEW', 'ACCEPTED', 'FACULTY_PENDING'].includes(answer.status)
-                                    && answer.slaOverdue
-                                    && <span className="rounded-full bg-warning/10 px-2.5 py-1 text-xs font-bold text-warning">SLA &gt; {MODERATION_SLA_TARGET_HOURS}h</span>}
-                                {answer.reviewAssignedTo && <span className="text-xs text-graphite">Assigned to {answer.reviewAssignedTo.name || 'Moderator'}</span>}
-                            </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                            <StatusBadge status={answer.status} />
+                            {answer.status === 'VERIFIED' && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-verified/10 px-2.5 py-0.5 text-xs font-semibold text-verified motion-safe:animate-pulse">
+                                    ✓ Verified by {answer.verifiedBy?.name || 'Faculty'}
+                                </span>
+                            )}
+                            <span className="text-xs text-graphite">Submitted {formatDateTime(answer.submittedAt || answer.createdAt)}</span>
+                            {answer.status === 'FACULTY_PENDING' && answer.forwardedAt && <span className="text-xs text-graphite">Forwarded {formatDateTime(answer.forwardedAt)}</span>}
+                            {['PENDING', 'SUBMITTED', 'PENDING_REVIEW', 'ACCEPTED', 'FACULTY_PENDING'].includes(answer.status)
+                                && answer.slaOverdue
+                                && <span className="rounded-full bg-warning/10 px-2.5 py-1 text-xs font-bold text-warning">SLA &gt; {MODERATION_SLA_TARGET_HOURS}h</span>}
+                            {answer.reviewAssignedTo && <span className="text-xs text-graphite">Assigned to {answer.reviewAssignedTo.name || 'Moderator'}</span>}
+                        </div>
                         {answer.doubt?._id && <Link href={`/doubts/${answer.doubt._id}`} className="text-sm font-semibold text-pencil hover:underline">Open doubt ↗</Link>}
                     </div>
                     <div className="grid gap-5 p-4 sm:p-5 lg:grid-cols-[1fr_1.1fr]">

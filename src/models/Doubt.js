@@ -40,6 +40,8 @@ const doubtSchema = new mongoose.Schema(
         },
         ratingAverage: { type: Number, min: 0, max: 5, default: 0 },
         ratingCount: { type: Number, min: 0, default: 0 },
+        bountyPoints: { type: Number, default: 0, min: 0 },
+        bountyAttachedAt: Date,
     },
     { timestamps: true }
 );

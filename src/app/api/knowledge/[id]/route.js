@@ -12,6 +12,7 @@ import { requirePermission } from '@/lib/session';
 import { hasPermission } from '@/lib/auth/roles.mjs';
 import { getModerationCourses } from '@/lib/auth/scope.mjs';
 import { writeAuditLog } from '@/lib/audit-log';
+import { gamificationSafe, reverseVerifiedAward } from '@/lib/gamification/service';
 
 async function handleGET(_req, { params }) {
     const { session, user, error, status } = await requirePermission('canBrowseKnowledge');
@@ -81,6 +82,7 @@ async function handlePATCH(req, { params }) {
         isDemoData: Boolean(entry.isDemoData),
         demoKey: entry.isDemoData ? `${entry.demoKey}:audit:archived` : undefined,
     });
+    await gamificationSafe(() => reverseVerifiedAward(entry.answer), 'knowledge-archive-reversal');
     return Response.json({ ok: true, status: 'ARCHIVED' });
 }
 

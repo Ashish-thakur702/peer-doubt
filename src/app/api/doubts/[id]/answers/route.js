@@ -10,6 +10,7 @@ import { requirePermission } from '@/lib/session';
 import { consumeRateLimit } from '@/lib/rate-limit';
 import { RATE_LIMITS } from '@/lib/security-constants.mjs';
 import { findAbusiveText } from '@/lib/abuse-filter.mjs';
+import { awardQuickResponder, gamificationSafe, recordStreak, updateChallengeProgress } from '@/lib/gamification/service';
 
 const schema = z.object({
     content: z.string().trim().min(10, 'Write at least 10 characters').max(10000).optional(),
@@ -48,6 +49,9 @@ async function handlePOST(req, { params }) {
     try {
         const content = parsed.data.content || parsed.data.body;
         const answer = await Answer.create({ doubt: id, helper: session.user.id, content });
+        await gamificationSafe(() => recordStreak(session.user.id), 'answer-submitted-streak');
+        await gamificationSafe(() => awardQuickResponder(answer._id, session.user.id, doubt.createdAt), 'quick-responder-badge');
+        await gamificationSafe(() => updateChallengeProgress(session.user.id, `answerOpen${doubt.course}`, 1), 'answer-challenge-progress');
         try {
             const moderators = await User.find({ roles: { $in: ['cr', 'faculty'] }, isSuspended: { $ne: true } }).select('_id').lean();
             await notifyUsers([doubt.author, ...moderators.map((user) => user._id)], {

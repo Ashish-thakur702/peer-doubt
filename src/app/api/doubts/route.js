@@ -7,6 +7,7 @@ import { isValidCourseSelection } from '@/lib/course-service';
 import { consumeRateLimit } from '@/lib/rate-limit';
 import { RATE_LIMITS } from '@/lib/security-constants.mjs';
 import { findAbusiveText } from '@/lib/abuse-filter.mjs';
+import { gamificationSafe, recordStreak } from '@/lib/gamification/service';
 
 const schema = z.object({
     title: z.string().trim().min(5).max(150),
@@ -45,6 +46,7 @@ async function handlePOST(req) {
 
     await connectDB();
     const doubt = await Doubt.create({ ...parsed.data, author: session.user.id });
+    await gamificationSafe(() => recordStreak(session.user.id), 'doubt-created-streak');
     return Response.json(doubt, { status: 201 });
 }
 
