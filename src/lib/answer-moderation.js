@@ -5,13 +5,13 @@ import Answer from '@/models/Answer';
 import Doubt from '@/models/Doubt';
 import KnowledgeEntry from '@/models/KnowledgeEntry';
 import CourseFollow from '@/models/CourseFollow';
-import User from '@/models/User';
 import { recordModerationAction, validObjectId } from '@/lib/moderation';
 import { requirePermission } from '@/lib/session';
 import { notifyUsers } from '@/lib/notifications';
 import { writeAuditLog } from '@/lib/audit-log';
 import { getModerationAnswerFilter } from '@/lib/auth/scope.mjs';
 import { hasPermission } from '@/lib/auth/roles.mjs';
+import { awardVerifiedAnswer, gamificationSafe, reverseVerifiedAward } from '@/lib/gamification/service';
 
 const REJECTION_CATEGORIES = {
     INCORRECT: 'Incorrect',
@@ -97,8 +97,6 @@ export async function moderateAnswer(req, params, action) {
             const transitioned = answer.status !== targetStatus;
             const actionAt = new Date();
             if (transitioned) {
-                const awardReputation = action === 'VERIFIED'
-                    && !(answer.isDemoData && answer.demoReputationAwarded);
                 const updated = await Answer.findOneAndUpdate(
                     { _id: id, doubt: answer.doubt._id, status: answer.status, $or: [{ reviewAssignedTo: null }, { reviewAssignedTo: session.user.id }] },
                     {
@@ -126,8 +124,6 @@ export async function moderateAnswer(req, params, action) {
                 );
                 if (!updated)
                     throw new ModerationRequestError('Answer changed during review. Refresh and try again.', 409);
-                if (awardReputation)
-                    await User.updateOne({ _id: answer.helper?._id || answer.helper }, { $inc: { 'helperProfile.reputation': 10 } }, { session: transaction });
             }
 
             if (action === 'VERIFIED') {
@@ -214,10 +210,18 @@ export async function moderateAnswer(req, params, action) {
                 studentId: answer.doubt.author,
                 doubtId: answer.doubt._id,
                 courseCode: answer.doubt.course,
+                bountyPoints: answer.doubt.bountyPoints || 0,
                 newlyVerified: action === 'VERIFIED' && transitioned,
                 demoKey: answer.isDemoData ? `${answer.demoKey}:notification:${action.toLowerCase()}` : undefined,
             };
         });
+
+        if (action === 'VERIFIED' && result.newlyVerified) {
+            await gamificationSafe(
+                () => awardVerifiedAnswer({ answerId: id, helperId: result.helperId, courseId: result.courseCode, bountyPoints: result.bountyPoints }),
+                'verified-answer-award'
+            );
+        }
 
         try {
             const type = action === 'VERIFIED'
@@ -251,7 +255,7 @@ export async function moderateAnswer(req, params, action) {
             }
         } catch (notifyError) { console.error('ANSWER_MODERATION_NOTIFICATION_FAILED', { name: notifyError?.name || 'Error' }); }
 
-        const { helperId: _helperId, studentId: _studentId, doubtId: _doubtId, courseCode: _courseCode, newlyVerified: _newlyVerified, demoKey: _demoKey, ...response } = result;
+        const { helperId: _helperId, studentId: _studentId, doubtId: _doubtId, courseCode: _courseCode, bountyPoints: _bountyPoints, newlyVerified: _newlyVerified, demoKey: _demoKey, ...response } = result;
         return Response.json(response);
     } catch (err) {
         if (err instanceof ModerationRequestError)

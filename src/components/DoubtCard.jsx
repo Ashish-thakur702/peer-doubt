@@ -17,7 +17,7 @@ export default function DoubtCard({ doubt }) {
                         {doubt.topic} in {doubt.course}, asked {date}
                     </p>
                 </div>
-                <StatusBadge status={doubt.status} />
+                <div className="flex shrink-0 flex-col items-end gap-2"><StatusBadge status={doubt.status} />{doubt.bountyPoints > 0 && <span className="rounded-full bg-marker px-2 py-1 text-[10px] font-bold uppercase text-ink">Bounty +{doubt.bountyPoints}</span>}</div>
             </Link>
         </li>
     );

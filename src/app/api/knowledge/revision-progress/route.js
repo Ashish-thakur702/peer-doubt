@@ -7,6 +7,7 @@ import KnowledgeUnitProgress from '@/models/KnowledgeUnitProgress';
 import { requirePermission } from '@/lib/session';
 import { validObjectId } from '@/lib/moderation';
 import { z } from 'zod';
+import { gamificationSafe, recordStreak, updateChallengeProgress } from '@/lib/gamification/service';
 
 const revisionActionSchema = z.discriminatedUnion('action', [
     z.object({ action: z.literal('markUnit'), course: z.string().trim().min(2).max(20), unitNumber: z.number().int().min(1).max(20), revised: z.boolean() }),
@@ -33,6 +34,7 @@ async function handlePUT(request) {
             { $set: { isRevised: parsed.data.revised } },
             { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
         ).select('course unitNumber isRevised updatedAt').lean();
+        await gamificationSafe(() => recordStreak(session.user.id), 'unit-progress-streak');
         return Response.json({ progress });
     }
 
@@ -42,11 +44,14 @@ async function handlePUT(request) {
         $or: [{ status: 'ACTIVE' }, { status: { $exists: false } }],
     }).select('course unitNumber').lean();
     if (!entry?.unitNumber) return Response.json({ msg: 'This knowledge entry is unavailable for revision.' }, { status: 404 });
+    const priorReview = await KnowledgeReview.findOne({ user: session.user.id, entry: entry._id }).select('_id').lean();
     await KnowledgeReview.findOneAndUpdate(
         { user: session.user.id, entry: entry._id },
         { $set: { course: entry.course, unitNumber: entry.unitNumber, status: parsed.data.status } },
         { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
     );
+    await gamificationSafe(() => recordStreak(session.user.id), 'knowledge-review-streak');
+    if (!priorReview) await gamificationSafe(() => updateChallengeProgress(session.user.id, 'reviewSavedEntries', 1), 'review-challenge-progress');
     return Response.json({ entryId: entry._id.toString(), status: parsed.data.status });
 }
 

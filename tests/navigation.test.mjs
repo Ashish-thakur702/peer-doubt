@@ -8,21 +8,21 @@ function routesFor(roles) {
 
 test('student navigation has the requested learning links and hides protected staff routes', () => {
     const routes = routesFor(['student']);
-    assert.deepEqual(routes, ['/doubts/mine', '/doubts/new', '/courses', '/knowledge', '/knowledge/exam-prep', '/knowledge/saved']);
+    assert.deepEqual(routes, ['/doubts/mine', '/doubts/new', '/courses', '/knowledge', '/knowledge/exam-prep', '/knowledge/saved', '/leaderboard', '/challenges', '/badges', '/certificate']);
     assert.equal(isPageAllowedForRole(['student'], '/admin/users'), false);
     assert.equal(isPageAllowedForRole(['student'], '/moderation/history'), false);
 });
 
 test('helper navigation adds Help classmates to the student links', () => {
     const routes = routesFor(['student', 'helper']);
-    assert.deepEqual(routes, ['/doubts/mine', '/doubts/new', '/courses', '/knowledge', '/knowledge/exam-prep', '/knowledge/saved', '/helper']);
+    assert.deepEqual(routes, ['/doubts/mine', '/doubts/new', '/courses', '/knowledge', '/knowledge/exam-prep', '/knowledge/saved', '/leaderboard', '/challenges', '/badges', '/certificate', '/helper']);
     assert.equal(isPageAllowedForRole(['helper'], '/doubts/new'), true);
     assert.equal(isPageAllowedForRole(['helper'], '/faculty/insights'), false);
 });
 
 test('CR navigation adds only first-level Moderation access', () => {
     const crRoutes = routesFor(['cr']);
-    assert.deepEqual(crRoutes, ['/doubts/mine', '/doubts/new', '/courses', '/knowledge', '/knowledge/exam-prep', '/knowledge/saved', '/moderation']);
+    assert.deepEqual(crRoutes, ['/doubts/mine', '/doubts/new', '/courses', '/knowledge', '/knowledge/exam-prep', '/knowledge/saved', '/leaderboard', '/challenges', '/badges', '/certificate', '/moderation']);
     assert.equal(isPageAllowedForRole(['cr'], '/moderation/answers'), true);
     assert.equal(isPageAllowedForRole(['cr'], '/moderation'), true);
     assert.equal(isPageAllowedForRole(['cr'], '/moderation/history'), false);

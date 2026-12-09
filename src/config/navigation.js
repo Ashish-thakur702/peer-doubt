@@ -5,6 +5,10 @@ const studentLearn = [
     { href: '/knowledge', label: 'Knowledge library' },
     { href: '/knowledge/exam-prep', label: 'Exam preparation' },
     { href: '/knowledge/saved', label: 'Saved knowledge' },
+    { href: '/leaderboard', label: 'Leaderboard' },
+    { href: '/challenges', label: 'Challenges' },
+    { href: '/badges', label: 'Badges' },
+    { href: '/certificate', label: 'Contribution certificate' },
 ];
 
 const navigation = {
@@ -64,6 +68,10 @@ const navigation = {
         { path: '/knowledge', roles: ['student', 'helper', 'cr', 'faculty'] },
         { path: '/notifications', roles: ['student', 'helper', 'cr', 'faculty', 'admin'] },
         { path: '/profile', roles: ['student', 'helper', 'cr', 'faculty', 'admin'] },
+        { path: '/leaderboard', roles: ['student', 'helper', 'cr', 'faculty', 'admin'] },
+        { path: '/challenges', roles: ['student', 'helper', 'cr', 'faculty', 'admin'] },
+        { path: '/badges', roles: ['student', 'helper', 'cr', 'faculty', 'admin'] },
+        { path: '/certificate', roles: ['student', 'helper', 'cr', 'faculty', 'admin'] },
     ],
 };
 

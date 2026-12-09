@@ -3,8 +3,8 @@ import mongoose from 'mongoose';
 import connectDB from '@/lib/db';
 import Answer from '@/models/Answer';
 import Doubt from '@/models/Doubt';
-import User from '@/models/User';
 import { requirePermission } from '@/lib/session';
+import { awardAcceptedAnswer, gamificationSafe } from '@/lib/gamification/service';
 
 const ACCEPTABLE_STATUSES = ['PENDING', 'SUBMITTED', 'PENDING_REVIEW'];
 
@@ -33,7 +33,7 @@ async function handlePATCH(req, { params }) {
         { new: true }
     );
     if (!accepted) return Response.json({ msg: 'Answer changed while you were reviewing it' }, { status: 409 });
-    await User.findByIdAndUpdate(answer.helper, { $inc: { 'helperProfile.reputation': 10 } });
+    await gamificationSafe(() => awardAcceptedAnswer(answer._id, answer.helper, doubt.course), 'accepted-answer');
     return Response.json({ msg: 'Accepted' });
 }
 

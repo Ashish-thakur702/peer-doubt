@@ -4,6 +4,7 @@ import { requirePermission } from '@/lib/session';
 import { validObjectId } from '@/lib/moderation';
 import { updateAdminKnowledgePublication } from '@/lib/admin-knowledge';
 import { z } from 'zod';
+import { gamificationSafe, reverseVerifiedAward } from '@/lib/gamification/service';
 
 const updateSchema = z.object({
     published: z.boolean(),
@@ -29,6 +30,7 @@ async function handlePATCH(req, { params }) {
         actorRoles: user.roles,
     });
     if (!entry) return Response.json({ msg: 'Entry is unavailable or already has that publication status' }, { status: 409 });
+    if (!parsed.data.published) await gamificationSafe(() => reverseVerifiedAward(entry.answer), 'knowledge-unpublish-reversal');
     return Response.json({ ok: true, published: entry.published });
 }
 

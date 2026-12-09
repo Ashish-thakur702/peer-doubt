@@ -12,7 +12,7 @@ export const metadata = {
 export default function RootLayout({ children }) {
     return (
         <html lang="en" suppressHydrationWarning>
-            <body className="font-sans antialiased">
+            <body className="font-sans antialiased" suppressHydrationWarning>
                 <Providers>
                     <Suspense fallback={<div className="h-16 border-b border-rule bg-sheet" aria-hidden="true" />}>
                         <Navbar />

@@ -2,7 +2,7 @@ import mongoose from 'mongoose';
 
 const notificationSchema = new mongoose.Schema({
     recipient: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    type: { type: String, enum: ['ANSWER_SUBMITTED', 'ANSWER_VERIFIED', 'ANSWER_REJECTED', 'REVISION_REQUESTED', 'REPORT_RESOLVED', 'DUPLICATE_CONFIRMED', 'ANSWER_FEEDBACK', 'FOLLOWED_COURSE_ANSWER', 'ANSWER_FLAGGED'], required: true },
+    type: { type: String, enum: ['ANSWER_SUBMITTED', 'ANSWER_VERIFIED', 'ANSWER_REJECTED', 'REVISION_REQUESTED', 'REPORT_RESOLVED', 'DUPLICATE_CONFIRMED', 'ANSWER_FEEDBACK', 'FOLLOWED_COURSE_ANSWER', 'ANSWER_FLAGGED', 'BADGE_EARNED', 'CHALLENGE_COMPLETED', 'HELPER_OF_WEEK'], required: true },
     doubt: { type: mongoose.Schema.Types.ObjectId, ref: 'Doubt' },
     answer: { type: mongoose.Schema.Types.ObjectId, ref: 'Answer' },
     message: { type: String, required: true, trim: true, maxlength: 240 },
