@@ -36,6 +36,7 @@ export default function UserManagement() {
             setItems(data.items || []); setPagination(data.pagination); setViewerId(data.viewerId);
             setDrafts(Object.fromEntries((data.items || []).map((user) => [user._id, {
                 role: user.role && user.role !== ROLES.HELPER ? user.role : (user.roles || []).find((role) => role !== ROLES.HELPER) || ROLES.STUDENT,
+                helperEnabled: Boolean(user.isHelper || user.availability || user.helperProfile?.isHelper || user.helperProfile?.isWilling || user.helperProfile?.availability),
                 assignedCourses: user.assignedCourses || [],
                 department: user.department || '',
                 isSuspended: user.status === 'suspended' || user.isSuspended || false,
@@ -48,19 +49,25 @@ export default function UserManagement() {
     useEffect(() => { const timer = setTimeout(load, 250); return () => clearTimeout(timer); }, [load]);
 
     function update(userId, key, value) {
-        setDrafts((current) => ({ ...current, [userId]: { ...current[userId], [key]: value } }));
+        setDrafts((current) => ({ ...current, [userId]: { ...(current[userId] || {}), [key]: value } }));
     }
 
-    function toggleCourse(userId, selected, course) {
-        update(userId, 'assignedCourses', selected
-            ? [...new Set([...selected, course])]
-            : selected.filter((item) => item !== course));
+    function toggleCourse(userId, checked, course) {
+        setDrafts((current) => {
+            const draft = current[userId] || {};
+            const selected = Array.isArray(draft.assignedCourses) ? draft.assignedCourses : [];
+            const assignedCourses = checked
+                ? [...new Set([...selected, course])]
+                : selected.filter((item) => item !== course);
+            return { ...current, [userId]: { ...draft, assignedCourses } };
+        });
     }
 
     async function save(user) {
         const draft = drafts[user._id];
         const summary = [
             `Role: ${ROLE_OPTIONS.find((option) => option.value === draft.role)?.label || draft.role}`,
+            `Helper access: ${draft.helperEnabled ? 'enabled' : 'disabled'}`,
             draft.role === ROLES.CR || draft.role === ROLES.FACULTY ? `Courses: ${draft.assignedCourses.join(', ') || 'none'}` : '',
             draft.role === ROLES.FACULTY ? `Department: ${draft.department || 'none'}` : '',
             `Account: ${draft.isSuspended ? 'suspended' : 'active'}`,
@@ -88,8 +95,9 @@ export default function UserManagement() {
         {loading && <div className="card h-36 animate-pulse" aria-label="Loading users" />}
         {!loading && !error && !items.length && <div className="card p-8 text-sm text-graphite">No users found.</div>}
         {!loading && items.map((user) => {
-            const draft = drafts[user._id] || { role: user.role && user.role !== ROLES.HELPER ? user.role : ROLES.STUDENT, assignedCourses: user.assignedCourses || [], department: user.department || '', isSuspended: user.isSuspended, note: '' };
+            const draft = drafts[user._id] || { role: user.role && user.role !== ROLES.HELPER ? user.role : ROLES.STUDENT, helperEnabled: Boolean(user.isHelper || user.availability || user.helperProfile?.isHelper || user.helperProfile?.isWilling || user.helperProfile?.availability), assignedCourses: user.assignedCourses || [], department: user.department || '', isSuspended: user.isSuspended, note: '' };
             const disabled = user._id === viewerId;
+            const assignedCourses = Array.isArray(draft.assignedCourses) ? draft.assignedCourses : [];
             const privileged = [ROLES.CR, ROLES.FACULTY].includes(draft.role);
             return <article key={user._id} className="card space-y-4 p-4 sm:p-5">
                 <header className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-bold">{user.name || 'Unnamed account'}</h2><p className="text-sm text-graphite">{user.email || 'Email unavailable'} · Joined {formatDate(user.createdAt)}</p><p className="mt-2 text-xs text-graphite">Helper opt-in: {user.isHelper ? `Available ${user.availability ? 'now' : 'when enabled'} in ${(user.courses || []).join(', ')}` : 'Not opted in'}</p><p className="mt-1 text-xs text-graphite">Activity: {user.activity?.doubts || 0} doubts, {user.activity?.answers || 0} answers, {user.activity?.reports || 0} reports, {user.activity?.moderationActions || 0} moderation actions</p></div><span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${draft.isSuspended ? 'bg-margin/10 text-margin' : 'bg-verified/10 text-verified'}`}>{draft.isSuspended ? 'Suspended' : 'Active'}</span></header>
@@ -97,12 +105,13 @@ export default function UserManagement() {
                     <label className="block text-sm font-semibold">Account role<select className="field mt-1" value={draft.role} disabled={disabled || busy === user._id} onChange={(event) => update(user._id, 'role', event.target.value)}>{ROLE_OPTIONS.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}</select></label>
                     {draft.role === ROLES.FACULTY && <label className="block text-sm font-semibold">Department<input className="field mt-1" maxLength={120} value={draft.department} disabled={disabled || busy === user._id} onChange={(event) => update(user._id, 'department', event.target.value)} placeholder="e.g. Computer Science" /></label>}
                 </div>
+                <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={Boolean(draft.helperEnabled)} disabled={disabled || busy === user._id} onChange={(event) => update(user._id, 'helperEnabled', event.target.checked)} /><span><span className="font-semibold">Enable helper access</span><span className="block text-xs text-graphite">Students can still manage their own subjects; disabling this removes helper access while preserving their preferences.</span></span></label>
                 {privileged && <fieldset disabled={disabled || busy === user._id} className="rounded-xl border border-rule p-3">
                     <legend className="px-1 text-xs font-bold uppercase tracking-wide text-graphite">{draft.role === ROLES.CR ? 'Assigned courses' : 'Faculty course scope'}</legend>
-                    <div className="grid gap-2 sm:grid-cols-2">{Object.keys(COURSES).map((course) => <label key={course} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.assignedCourses.includes(course)} onChange={(event) => toggleCourse(user._id, event.target.checked, course)} />{course}</label>)}</div>
+                    <div className="grid gap-2 sm:grid-cols-2">{Object.keys(COURSES).map((course) => <label key={course} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={assignedCourses.includes(course)} onChange={(event) => toggleCourse(user._id, event.target.checked, course)} />{course}</label>)}</div>
                 </fieldset>}
                 <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={draft.isSuspended} disabled={disabled || busy === user._id} onChange={(event) => update(user._id, 'isSuspended', event.target.checked)} />Suspend sign-in and API access</label>
-                {!disabled && <><label className="block text-xs font-semibold text-graphite">Audit note<textarea className="field mt-1" minLength={3} maxLength={1000} value={draft.note} onChange={(event) => update(user._id, 'note', event.target.value)} placeholder="Why is this access change needed?" /></label><button type="button" className="btn-primary" disabled={busy === user._id || draft.note.trim().length < 3 || (draft.role === ROLES.CR && !draft.assignedCourses.length) || (draft.role === ROLES.FACULTY && (!draft.department.trim() || !draft.assignedCourses.length))} onClick={() => save(user)}>{busy === user._id ? 'Saving…' : 'Review and save changes'}</button></>}
+                {!disabled && <><label className="block text-xs font-semibold text-graphite">Audit note<textarea className="field mt-1" minLength={3} maxLength={1000} value={draft.note} onChange={(event) => update(user._id, 'note', event.target.value)} placeholder="Why is this access change needed?" /></label><button type="button" className="btn-primary" disabled={busy === user._id || draft.note.trim().length < 3 || (draft.role === ROLES.CR && !assignedCourses.length) || (draft.role === ROLES.FACULTY && (!draft.department.trim() || !assignedCourses.length))} onClick={() => save(user)}>{busy === user._id ? 'Saving…' : 'Review and save changes'}</button></>}
             </article>;
         })}
         {!loading && pagination.pages > 1 && <div className="flex items-center justify-between"><button type="button" className="btn-quiet" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Previous</button><span className="text-sm text-graphite">Page {page} of {pagination.pages} · {pagination.total} users</span><button type="button" className="btn-quiet" disabled={page >= pagination.pages} onClick={() => setPage((current) => current + 1)}>Next</button></div>}

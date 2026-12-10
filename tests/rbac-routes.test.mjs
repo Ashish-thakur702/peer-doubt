@@ -86,3 +86,10 @@ test('admin access route protects self changes and checks the remaining administ
     assert.match(route, /canRemoveActiveAdmin/);
     assert.match(route, /remainingAdmins/);
 });
+
+test('helper onboarding is not blocked by the helper workspace layout', () => {
+    const layout = readFileSync(new URL('../src/app/helper/layout.jsx', import.meta.url), 'utf8');
+    const profileLayout = readFileSync(new URL('../src/app/helper/profile/layout.jsx', import.meta.url), 'utf8');
+    assert.doesNotMatch(layout, /requirePermission\('canAnswerDoubts'\)/);
+    assert.match(profileLayout, /requirePageAccess\('\/helper\/profile'\)/);
+});

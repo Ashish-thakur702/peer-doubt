@@ -4,15 +4,17 @@ import Answer from '@/models/Answer';
 import Doubt from '@/models/Doubt';
 import User from '@/models/User';
 import { requirePermission } from '@/lib/session';
+import { getHelperCourses, getHelperTopics, isHelperAvailable } from '@/lib/helper-profile';
 
 async function handleGET() {
     const { session, error, status } = await requirePermission('canAnswerDoubts');
     if (error) return Response.json({ msg: error }, { status });
     await connectDB();
 
-    const user = await User.findById(session.user.id).select('helperProfile').lean();
-    const profile = user?.helperProfile;
-    if (!profile?.isWilling || !profile.courses?.length)
+    const user = await User.findById(session.user.id).select('helperProfile courses availability isHelper').lean();
+    const courses = getHelperCourses(user);
+    const topics = getHelperTopics(user);
+    if (!isHelperAvailable(user))
         return Response.json({ ready: false, available: [], assigned: [] });
 
     const [available, assigned] = await Promise.all([
@@ -20,7 +22,7 @@ async function handleGET() {
             status: 'OPEN',
             flaggedForReview: { $ne: true },
             author: { $ne: session.user.id },
-            course: { $in: profile.courses },
+            course: { $in: courses },
         })
             .populate('author', 'name')
             .sort({ createdAt: 1 })
@@ -44,8 +46,8 @@ async function handleGET() {
     }
 
     available.sort((a, b) => {
-        const aTopic = profile.topics?.includes(a.topic) ? 0 : 1;
-        const bTopic = profile.topics?.includes(b.topic) ? 0 : 1;
+        const aTopic = topics.includes(a.topic) ? 0 : 1;
+        const bTopic = topics.includes(b.topic) ? 0 : 1;
         return aTopic - bTopic || new Date(a.createdAt) - new Date(b.createdAt);
     });
 

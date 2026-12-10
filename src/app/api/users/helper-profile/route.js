@@ -5,10 +5,11 @@ import User from '@/models/User';
 import { requirePermission } from '@/lib/session';
 import { COURSES } from '@/lib/courses';
 import { hasPermission, ROLES } from '@/lib/auth/roles.mjs';
+import { helperProfileResponse } from '@/lib/helper-profile';
 
 const schema = z.object({
-    courses: z.array(z.string()),
-    topics: z.array(z.string()),
+    courses: z.array(z.string().trim()).max(Object.keys(COURSES).length).refine((items) => new Set(items).size === items.length, 'Choose each course once'),
+    topics: z.array(z.string().trim()).max(Object.values(COURSES).flat().length).refine((items) => new Set(items).size === items.length, 'Choose each topic once'),
     isWilling: z.boolean(),
 });
 
@@ -27,16 +28,7 @@ async function handleGET() {
 
     await connectDB();
     const user = await User.findById(session.user.id).select('helperProfile isHelper courses availability').lean();
-    const courses = user?.courses?.length ? user.courses : user?.helperProfile?.courses || [];
-    const availability = Boolean(user?.availability || user?.helperProfile?.availability || user?.helperProfile?.isWilling);
-    return Response.json({
-        ...(user?.helperProfile || {}),
-        courses,
-        topics: user?.helperProfile?.topics || [],
-        isHelper: Boolean(user?.isHelper || user?.helperProfile?.isHelper || availability),
-        availability,
-        isWilling: availability,
-    });
+    return Response.json(helperProfileResponse(user));
 }
 
 async function handlePATCH(req) {
@@ -64,6 +56,10 @@ async function handlePATCH(req) {
     }
 
     await connectDB();
+    const existingUser = await User.findById(session.user.id).select('role roles').lean();
+    const baseRole = existingUser?.role && existingUser.role !== ROLES.HELPER
+        ? existingUser.role
+        : (existingUser?.roles || []).find((role) => role !== ROLES.HELPER) || ROLES.STUDENT;
     const update = {
         $set: {
             isHelper: isWilling,
@@ -74,7 +70,8 @@ async function handlePATCH(req) {
             'helperProfile.isWilling': isWilling,
             'helperProfile.isHelper': isWilling,
             'helperProfile.availability': isWilling,
-            role: isWilling ? ROLES.HELPER : ROLES.STUDENT,
+            // Helper access is an additive capability. Keep the user's base account role.
+            role: baseRole,
         },
     };
     if (isWilling) update.$addToSet = { roles: { $each: [ROLES.STUDENT, ROLES.HELPER] } };
